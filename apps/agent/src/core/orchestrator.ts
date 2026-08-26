@@ -92,6 +92,12 @@ export class AgentOrchestrator extends TypedEventEmitter {
           actions: [],
         });
 
+        await this.emit('task.response', {
+          taskId: task.id,
+          rawText: response.rawText,
+          summary: parsed.summary || response.rawText,
+        });
+
         task.proposedActions = parsed.actions || [];
 
         // 6. Validate & Await approval

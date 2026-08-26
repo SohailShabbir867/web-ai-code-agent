@@ -12,6 +12,7 @@ export type AgentEventMap = {
   'task.completed': { taskId: string; durationMs?: number };
   'task.failed': { taskId: string; error: string; fatal?: boolean };
   'task.cancelled': { taskId: string; reason?: string };
+  'task.response': { taskId: string; rawText: string; summary?: string };
 
   // Context Engine Events
   'context.requested': { taskId: string; target: string; depth?: number };

@@ -90,13 +90,19 @@ async function showHistory(workspaceRoot) {
   console.log('');
 }
 
-async function executeTask(orchestrator, prompt, taskType = 'custom', preferredProvider = 'mock-provider') {
+async function executeTask(orchestrator, providers, prompt, taskType = 'custom', preferredProvider = 'mock-provider') {
   const taskId = `task_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
   console.log(`\n${c.bold}🚀 Starting Task:${c.reset} "${c.cyan}${prompt}${c.reset}" [Type: ${taskType}, Provider: ${preferredProvider}]\n`);
 
   orchestrator.on('task.statusChanged', (data) => {
     if (data.taskId === taskId) {
       console.log(`  ${c.magenta}▶ State:${c.reset} ${c.bold}${data.to}${c.reset}`);
+    }
+  });
+
+  orchestrator.on('task.response', (data) => {
+    if (data.taskId === taskId && data.summary) {
+      console.log(`\n${c.cyan}${c.bold}💬 Response from ${preferredProvider}:${c.reset}\n${data.summary}\n`);
     }
   });
 
@@ -125,7 +131,7 @@ async function executeTask(orchestrator, prompt, taskType = 'custom', preferredP
     }
   });
 
-  if (preferredProvider !== 'mock-provider') {
+  if (preferredProvider !== 'mock-provider' && providers) {
     const provider = providers.get(preferredProvider);
     if (provider && typeof provider.getPage === 'function' && !provider.getPage()) {
       console.log(`\n${c.cyan}🌐 Launching browser session for ${provider.name}...${c.reset}`);
@@ -327,7 +333,7 @@ ${c.bold}Available Commands:${c.reset}
       }
 
       // Execute prompt
-      await executeTask(orchestrator, trimmed, 'custom', currentProvider);
+      await executeTask(orchestrator, providers, trimmed, 'custom', currentProvider);
     } catch (err) {
       console.error(`${c.red}Error:${c.reset}`, err.message);
     }
@@ -474,7 +480,7 @@ async function main() {
 
   if (nonFlagArgs.length > 0) {
     const prompt = nonFlagArgs.join(' ');
-    await executeTask(orchestrator, prompt, 'custom', selectedProvider);
+    await executeTask(orchestrator, providers, prompt, 'custom', selectedProvider);
     return;
   }
 
