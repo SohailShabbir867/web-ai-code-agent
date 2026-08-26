@@ -81,62 +81,134 @@ When implementing features or fixing bugs in this repository, **all AI agents MU
 
 ---
 
-## 🗺️ 3. Modular Implementation Roadmap (Part-by-Part)
+## 🔍 3. Deep Working Details for Each of the 8 Parts
 
-### Part 1: Shared Domain & IPC Protocol
-- **Status**: ✅ Baseline Implemented
-- **Files**: `packages/shared`, `packages/protocol`
-- **Next Enhancements**:
-  - Add streaming token events (`stream.delta`, `stream.finish`).
-  - Add multi-file patch unified diff serialization.
+---
 
-### Part 2: Context Engine & Secret Protection
-- **Status**: ✅ Baseline Implemented
-- **Files**: `packages/context-engine`
-- **Next Enhancements**:
-  - Add AST-based symbol reference graph using TypeScript Compiler API.
-  - Implement token budgeting (truncate large files to top 150 relevant lines around cursor/diagnostics).
+### 🧩 Part 1: Shared Domain & IPC Protocol
+- **Location**: `packages/shared`, `packages/protocol`
+- **Key Responsibilities**:
+  - Defines the core contracts, lifecycle states, event bus, and wire protocol formats.
+  - Zero third-party runtime dependencies; pure TypeScript interfaces and light utilities.
+- **Core Components & Files**:
+  - `packages/shared/src/models.ts`: Defines `AgentTask`, `TaskStatus` (15 explicit states), `TaskType`, `ActionPayload`, `ActionResult`, `ActionRiskLevel`, and `AuditLogEntry`.
+  - `packages/shared/src/events.ts`: Implements `TypedEventEmitter` for async event-driven pub/sub across task events.
+  - `packages/protocol/src/messages.ts`: Defines `ProtocolMessage<T>`, `createProtocolMessage()`, `PROTOCOL_VERSION = 1`, and payload schemas (`TaskCreatePayload`, `ApprovalRequestPayload`, `DiffPreviewPayload`, etc.).
+- **Execution Flow**:
+  1. Extension or agent creates a message via `createProtocolMessage('task.create', payload)`.
+  2. Event listeners subscribe via `eventBus.on('task.statusChanged', (data) => ...)`.
+- **Guidelines for AI Agents**:
+  - When adding new action types (e.g. `symbol.find`), update `ActionType` union in `models.ts` and add handling in `action-engine`.
+  - Keep message payload types strictly backward-compatible.
 
-### Part 3: Action Engine & Safe Execution
-- **Status**: ✅ Baseline Implemented
-- **Files**: `packages/action-engine`
-- **Next Enhancements**:
-  - Implement unified diff 3-way fuzzy patching for partial file edits.
-  - Add interactive command whitelist/blacklist policy verification.
+---
 
-### Part 4: Web AI Provider Adapters & Selectors
-- **Status**: ✅ Baseline Implemented
-- **Files**: `packages/provider-sdk`, `packages/providers`
-- **Next Enhancements**:
-  - Fill out resilient multi-selector fallbacks for ChatGPT, DeepSeek, Gemini, and Claude.
-  - Add DOM parser unit tests against `tests/fixtures/providers/*`.
+### 🛡️ Part 2: Context Engine & Secret Scanner
+- **Location**: `packages/context-engine`, `packages/config`
+- **Key Responsibilities**:
+  - Collects relevant project files, active editor state, and diagnostics without overloading token budgets.
+  - Guarantees secrets and private keys are never transmitted to AI models.
+- **Core Components & Files**:
+  - `packages/context-engine/src/secret-scanner.ts`:
+    - `isSensitiveFilePath(path)`: Blocks `.env`, `id_rsa`, `*.pem`, `credentials.json`, etc.
+    - `redactSecrets(text)`: Replaces AWS keys (`AKIA...`), GitHub PATs (`ghp_...`), OpenAI keys (`sk-...`), and Bearer tokens with redacted masks.
+  - `packages/context-engine/src/context-ranker.ts`: Ranks collected files based on active file proximity, test relationships, config files, and query keyword hits.
+  - `packages/context-engine/src/index.ts`: `ContextEngine.collectContext()` orchestrates sanitization and ranked snippet assembly.
+  - `packages/config/src/schema.ts`: Defines `SecurityPolicyConfig`, permission modes (`READ_ONLY`, `SUGGEST`, `INTERACTIVE`, `TRUSTED`), and `defaultAppConfig`.
+- **Guidelines for AI Agents**:
+  - Never disable secret scanning. If a new API key format is identified, add its regex pattern to `SecretScanner.secretRegexes`.
 
-### Part 5: Agent Core Brain & Lifecycle Orchestration
-- **Status**: ✅ Baseline Implemented
-- **Files**: `apps/agent`
-- **Next Enhancements**:
-  - Wire the 15-state orchestrator (`CREATED` -> `ANALYZING` -> `COLLECTING_CONTEXT` -> `PLANNING` -> `SELECTING_PROVIDER` -> `SENDING` -> `WAITING_RESPONSE` -> `PARSING` -> `VALIDATING` -> `AWAITING_APPROVAL` -> `EXECUTING` -> `VERIFYING` -> `COMPLETED`).
-  - Implement autonomous retry loop (e.g. if verification tests fail, re-feed error to model for up to 3 iterations).
+---
 
-### Part 6: Playwright Browser Worker Daemon
-- **Status**: ✅ Baseline Implemented
-- **Files**: `apps/browser-worker`
-- **Next Enhancements**:
-  - Implement persistent browser profile storage so the user only logs in once.
-  - Add streaming mutation observers for real-time response capture.
+### ⚙️ Part 3: Action Engine & Local Execution
+- **Location**: `packages/action-engine`, `packages/storage`
+- **Key Responsibilities**:
+  - Safely reads, writes, deletes, and patches workspace files.
+  - Executes terminal commands with risk classification and timeouts.
+  - Manages Git status, unified diffs, checkpoints, and rollback.
+  - Persists audit logs and task history in local SQLite / JSON database.
+- **Core Components & Files**:
+  - `packages/action-engine/src/file-tools.ts`: Contains `resolveSafePath()` verifying `path.relative()` does not escape the workspace boundary.
+  - `packages/action-engine/src/terminal-tools.ts`: `classifyRisk(command)` categorizes commands into `low`, `medium`, `high`, or `critical`.
+  - `packages/action-engine/src/git-tools.ts`: Wraps `git status`, `git diff`, `git checkpoint`, and `git rollback`.
+  - `packages/storage/src/database.ts`: `LocalStorageDatabase` initializes `.web-ai-agent-db.json` / SQLite tables to save tasks, sessions, and audit entries.
+- **Guidelines for AI Agents**:
+  - Any mutating file or terminal action must go through `ActionEngine.execute(action)`. Never invoke raw `fs` or `exec` in orchestrators or UI.
 
-### Part 7: VS Code Extension & Webview UI
-- **Status**: ✅ Baseline Implemented
-- **Files**: `apps/extension`
-- **Next Enhancements**:
-  - Connect Extension to Agent via WebSocket / local HTTP IPC on `127.0.0.1:4100`.
-  - Build interactive diff preview panel with "Accept Patch" / "Reject" buttons.
+---
 
-### Part 8: Local Storage & Audit Logging
-- **Status**: ✅ Baseline Implemented
-- **Files**: `packages/storage`
-- **Next Enhancements**:
-  - Add audit export CLI to inspect all actions executed during a coding session.
+### 🌐 Part 4: Web AI Provider Adapters
+- **Location**: `packages/provider-sdk`, `packages/providers`
+- **Key Responsibilities**:
+  - Abstract interface for all web-based AI backends.
+  - Holds selector configurations, generating state heuristics, and DOM extraction strategies for each website.
+- **Core Components & Files**:
+  - `packages/provider-sdk/src/types.ts`: `WebAIProvider` interface (`initialize`, `healthCheck`, `openSession`, `sendPrompt`, `waitForCompletion`, `extractResponse`, `closeSession`).
+  - `packages/provider-sdk/src/mock.ts`: `MockWebAIProvider` returns deterministic responses for offline testing.
+  - `packages/providers/src/chatgpt.ts`: ChatGPT Web adapter and selector mappings.
+  - `packages/providers/src/deepseek.ts`: DeepSeek Web adapter with markdown assistant selectors.
+  - `packages/providers/src/gemini.ts`: Google Gemini Web adapter with rich-textarea and sparkle animation selectors.
+  - `packages/providers/src/claude.ts`: Anthropic Claude Web adapter with ProseMirror contenteditable selectors.
+- **Guidelines for AI Agents**:
+  - If a provider updates its web UI, update only the corresponding selector mapping in `packages/providers/src/<provider>.ts`.
+
+---
+
+### 🧠 Part 5: Local Agent Core Brain & Orchestrator
+- **Location**: `apps/agent`
+- **Key Responsibilities**:
+  - The central coordinator of the entire system.
+  - Implements the 15-state task lifecycle, model routing with deterministic fallback, safety validation, and autonomous retry loop.
+- **Core Components & Files**:
+  - `apps/agent/src/core/model-router.ts`: Evaluates task requirements and selects the best available provider (e.g. DeepSeek for refactoring/debugging, ChatGPT for explanations/tests).
+  - `apps/agent/src/safety/safety-engine.ts`: Evaluates action permissions against the active `SecurityPolicyConfig`.
+  - `apps/agent/src/core/orchestrator.ts`: `AgentOrchestrator` executes the complete feedback loop:
+    `ANALYZING` $\rightarrow$ `COLLECTING_CONTEXT` $\rightarrow$ `SELECTING_PROVIDER` $\rightarrow$ `SENDING` $\rightarrow$ `WAITING_RESPONSE` $\rightarrow$ `PARSING` $\rightarrow$ `AWAITING_APPROVAL` $\rightarrow$ `EXECUTING` $\rightarrow$ `VERIFYING` $\rightarrow$ `COMPLETED`.
+  - `apps/agent/src/main.ts`: Daemon startup script initializing all providers and orchestrator.
+- **Guidelines for AI Agents**:
+  - Keep `AgentOrchestrator` clean and event-driven. Always emit `task.statusChanged` when transitioning states.
+
+---
+
+### 🌐 Part 6: Playwright Browser Worker Daemon
+- **Location**: `apps/browser-worker`
+- **Key Responsibilities**:
+  - Manages browser instances, user data directory persistence, and page automation.
+  - Interacts with web provider DOMs without storing or transmitting raw user passwords.
+- **Core Components & Files**:
+  - `apps/browser-worker/src/browser/browser-manager.ts`: Manages browser launch, isolated contexts, and graceful shutdown.
+  - `apps/browser-worker/src/browser/page-controller.ts`: Navigates to URLs, types prompts into composer elements, waits for stop-generating buttons to disappear, and extracts assistant text.
+  - `apps/browser-worker/src/main.ts`: Daemon process entrypoint.
+- **Guidelines for AI Agents**:
+  - Use user-controlled local profiles so that users log in normally through the browser window. Never automate CAPTCHA bypass or credential theft.
+
+---
+
+### 💻 Part 7: VS Code Extension & Webview UI
+- **Location**: `apps/extension`
+- **Key Responsibilities**:
+  - Integrates with the VS Code IDE API.
+  - Registers commands, provides status bar indicators, renders the chat sidebar, and opens interactive unified diff previews.
+- **Core Components & Files**:
+  - `apps/extension/src/commands/index.ts`: Registers `webai.openChat`, `webai.askSelection`, `webai.fixDiagnostics`, `webai.generateTests`, `webai.refactorSelection`, `webai.showDiff`, `webai.rollbackLastTask`, `webai.providerStatus`.
+  - `apps/extension/src/webview/chat-panel.ts`: Generates the HTML/CSS/JS for the Webview chat interface.
+  - `apps/extension/src/extension.ts`: VS Code `activate()` and `deactivate()` lifecycle handlers.
+- **Guidelines for AI Agents**:
+  - Keep UI decoupled from backend logic. The extension communicates with the agent exclusively over IPC / protocol messages.
+
+---
+
+### 🧪 Part 8: E2E Integration, Fixtures & Verification
+- **Location**: `tests/`, `scripts/`
+- **Key Responsibilities**:
+  - Houses unit tests, integration test suites, DOM fixtures, and build verification scripts.
+- **Core Components & Files**:
+  - `tests/fixtures/providers/`: Sanitized offline HTML fixtures (`chatgpt/composer.html`, `deepseek/response.html`, etc.) for robust parser testing.
+  - `tests/e2e/smoke.spec.ts`: Playwright end-to-end smoke test verifying agent lifecycle.
+  - `scripts/run-tests.mjs`: Fast test runner validating SecretScanner, Terminal risk classification, Mock provider, and ChatGPT adapter.
+  - `scripts/check-clean-tree.mjs`: CI script verifying working tree is clean.
+- **Guidelines for AI Agents**:
+  - Whenever modifying a feature in Parts 1–7, add corresponding test assertions in `scripts/run-tests.mjs` or `tests/`.
 
 ---
 
@@ -154,7 +226,7 @@ When implementing features or fixing bugs in this repository, **all AI agents MU
 1. **Symptom**: Model output is wrapped in conversational markdown or unescaped backticks.
 2. **Fix Procedure**:
    - Enhance the parser in `apps/agent/src/core/orchestrator.ts` to extract JSON from markdown code fences (````json ... ````).
-   - If JSON parsing fails, fall back to extracting unified diff patches from ````diff ... ```` blocks.
+   - If JSON parsing fails, fall back to extracting unified diff patches from ```diff ... ```` blocks.
 
 ### Scenario C: TypeScript Composite Build Error (`tsc -b`)
 1. **Symptom**: `error TS6305: Output file has not been built from source file`.
