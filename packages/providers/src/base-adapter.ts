@@ -102,6 +102,7 @@ export abstract class BaseWebAIAdapter implements WebAIProvider {
       fullPromptText = `${prompt.userPrompt}\n\n## Context Files:${snippets}`;
     }
 
+    // 1. Locate chat input element
     let inputEl: any = null;
     for (const sel of this.selectors.inputSelectors) {
       try {
@@ -110,33 +111,75 @@ export abstract class BaseWebAIAdapter implements WebAIProvider {
           inputEl = el;
           break;
         }
-      } catch {
-        // try next selector
+      } catch {}
+    }
+
+    // Generic fallback selectors for modern Web AI chatboxes
+    if (!inputEl) {
+      const fallbackSelectors = [
+        '#prompt-textarea',
+        'div[contenteditable="true"]#prompt-textarea',
+        'div[contenteditable="true"]',
+        'div[role="textbox"]',
+        'textarea',
+        '.ProseMirror',
+        '.ql-editor',
+      ];
+      for (const sel of fallbackSelectors) {
+        try {
+          const el = await this.page.$(sel);
+          if (el && (await el.isVisible())) {
+            inputEl = el;
+            break;
+          }
+        } catch {}
       }
     }
 
     if (!inputEl) {
       throw new Error(
-        `[${this.id}] Could not find chat input box. Make sure you are logged in at ${this.selectors.baseUrl}`,
+        `[${this.id}] Could not find chat input box. Please verify you are logged in at ${this.selectors.baseUrl}`,
       );
     }
 
+    // 2. Focus and fill input using keyboard insertion (handles React / Lexical / ProseMirror / Slate / Textareas)
     await inputEl.click();
-    await inputEl.fill(fullPromptText);
+    await new Promise((r) => setTimeout(r, 200));
 
-    await new Promise((r) => setTimeout(r, 300));
+    try {
+      const isContentEditable = await inputEl.evaluate((el: HTMLElement) => el.isContentEditable);
+      const tagName = await inputEl.evaluate((el: HTMLElement) => el.tagName.toLowerCase());
+
+      if (tagName === 'textarea' || tagName === 'input') {
+        await inputEl.fill(fullPromptText);
+      } else if (isContentEditable) {
+        await this.page.keyboard.press('Control+A');
+        await this.page.keyboard.press('Backspace');
+        await this.page.keyboard.insertText(fullPromptText);
+      } else {
+        await inputEl.fill(fullPromptText);
+      }
+    } catch {
+      await this.page.keyboard.insertText(fullPromptText);
+    }
+
+    // Wait for React state debouncing & send button activation
+    await new Promise((r) => setTimeout(r, 600));
+
+    // 3. Locate and click submit button
     let submitClicked = false;
     for (const sel of this.selectors.submitButtonSelectors) {
       try {
         const btn = await this.page.$(sel);
         if (btn && (await btn.isVisible())) {
-          await btn.click();
-          submitClicked = true;
-          break;
+          const isDisabled = await btn.evaluate((b: any) => b.disabled || b.getAttribute('aria-disabled') === 'true');
+          if (!isDisabled) {
+            await btn.click();
+            submitClicked = true;
+            break;
+          }
         }
-      } catch {
-        // try next selector
-      }
+      } catch {}
     }
 
     if (!submitClicked) {
@@ -144,11 +187,11 @@ export abstract class BaseWebAIAdapter implements WebAIProvider {
     }
   }
 
-  async waitForCompletion(timeoutMs = 90000): Promise<void> {
+  async waitForCompletion(timeoutMs = 120000): Promise<void> {
     if (!this.page) return;
 
     const start = Date.now();
-    await new Promise((r) => setTimeout(r, 1000));
+    await new Promise((r) => setTimeout(r, 1500));
 
     while (Date.now() - start < timeoutMs) {
       let isGenerating = false;
@@ -159,13 +202,11 @@ export abstract class BaseWebAIAdapter implements WebAIProvider {
             isGenerating = true;
             break;
           }
-        } catch {
-          // ignore
-        }
+        } catch {}
       }
 
       if (!isGenerating) {
-        await new Promise((r) => setTimeout(r, 500));
+        await new Promise((r) => setTimeout(r, 1000));
         let recheck = false;
         for (const sel of this.selectors.generatingIndicatorSelectors) {
           try {

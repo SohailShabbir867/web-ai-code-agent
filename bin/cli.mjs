@@ -125,6 +125,21 @@ async function executeTask(orchestrator, prompt, taskType = 'custom', preferredP
     }
   });
 
+  if (preferredProvider !== 'mock-provider') {
+    const provider = providers.get(preferredProvider);
+    if (provider && typeof provider.getPage === 'function' && !provider.getPage()) {
+      console.log(`\n${c.cyan}🌐 Launching browser session for ${provider.name}...${c.reset}`);
+      try {
+        const browserManager = new BrowserManager();
+        const { page } = await browserManager.openSessionForProvider(preferredProvider, provider.selectors.baseUrl, false);
+        provider.setPage(page);
+        console.log(`${c.green}✔ Browser session connected! Sending prompt to ${provider.name}...${c.reset}\n`);
+      } catch (err) {
+        console.log(`${c.yellow}Note: Could not automatically launch browser: ${err.message}${c.reset}`);
+      }
+    }
+  }
+
   const task = {
     id: taskId,
     workspaceId: 'local_workspace',
@@ -159,7 +174,7 @@ async function runLoginFlow(providerId, providers, rl) {
   const provider = providers.get(providerId);
   if (!provider) {
     console.log(`\n${c.red}Unknown provider "${providerId}". Available: ${Array.from(providers.keys()).join(', ')}${c.reset}\n`);
-    return;
+    return providerId;
   }
 
   const url = provider.selectors?.baseUrl || 'https://chatgpt.com';
@@ -192,6 +207,8 @@ async function runLoginFlow(providerId, providers, rl) {
   } else {
     console.log(`\n${c.green}✔ Session configured for ${provider.name}! (Profile saved in ~/.web-ai-code-agent/profiles/${providerId})${c.reset}\n`);
   }
+
+  return providerId;
 }
 
 const PROVIDER_ALIASES = {
@@ -259,14 +276,22 @@ ${c.bold}Available Commands:${c.reset}
       }
 
       if (trimmed === ':login' || trimmed === 'login' || trimmed === ':connect' || trimmed === 'connect') {
-        await runLoginFlow(currentProvider, providers, rl);
+        const loggedIn = await runLoginFlow(currentProvider, providers, rl);
+        if (loggedIn && loggedIn !== 'mock-provider' && providers.has(loggedIn)) {
+          currentProvider = loggedIn;
+          console.log(`\nActive provider set to: ${c.bold}${c.green}${currentProvider}${c.reset} (${providers.get(currentProvider).name})\n`);
+        }
         continue;
       }
 
       if (trimmed.startsWith(':login ') || trimmed.startsWith('login ') || trimmed.startsWith('connect ')) {
         const target = trimmed.replace(/^:?(login|connect)\s+/, '').trim();
         const mappedTarget = PROVIDER_ALIASES[target.toLowerCase()] || target;
-        await runLoginFlow(mappedTarget, providers, rl);
+        const loggedIn = await runLoginFlow(mappedTarget, providers, rl);
+        if (loggedIn && loggedIn !== 'mock-provider' && providers.has(loggedIn)) {
+          currentProvider = loggedIn;
+          console.log(`\nActive provider set to: ${c.bold}${c.green}${currentProvider}${c.reset} (${providers.get(currentProvider).name})\n`);
+        }
         continue;
       }
 
