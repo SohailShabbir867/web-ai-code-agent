@@ -49,6 +49,8 @@ docker-data/
 # Test artifacts
 test-results/
 playwright-report/
+src/mock.ts
+.web-ai-code-agent/
 
 # Crash dumps
 *.heapsnapshot
