@@ -159,38 +159,46 @@ async function startInteractiveREPL(orchestrator, providers) {
 
       if (!trimmed) continue;
 
-      if (trimmed === ':exit' || trimmed === ':quit' || trimmed === 'exit') {
+      if (trimmed === ':exit' || trimmed === ':quit' || trimmed === 'exit' || trimmed === 'quit' || trimmed === 'q') {
         console.log(`\n${c.gray}Goodbye!${c.reset}`);
         break;
       }
 
-      if (trimmed === ':help') {
+      if (trimmed === ':clear' || trimmed === 'clear' || trimmed === 'cls') {
+        console.clear();
+        printBanner();
+        continue;
+      }
+
+      if (trimmed === ':help' || trimmed === 'help' || trimmed === '?') {
         console.log(`
 ${c.bold}Available Commands:${c.reset}
-  :health          - Check health and readiness of Web AI providers
-  :history         - Display recent task and audit history
-  :provider <id>   - Switch active provider (mock-provider, chatgpt-web, deepseek-web, claude-web, gemini-web)
-  :exit / :quit    - Exit the CLI
-  <any text>       - Dispatch coding task to agent orchestrator
+  help, :help          - Show this help menu
+  health, :health      - Check health and readiness of Web AI providers
+  history, :history    - Display recent task and audit history
+  clear, cls           - Clear terminal screen
+  provider <id>        - Switch active provider (mock-provider, chatgpt-web, deepseek-web, claude-web, gemini-web)
+  exit, quit, :exit    - Exit the CLI
+  <any prompt>         - Dispatch a coding prompt to the agent orchestrator
 `);
         continue;
       }
 
-      if (trimmed === ':health') {
+      if (trimmed === ':health' || trimmed === 'health') {
         await runHealthCheck(providers);
         continue;
       }
 
-      if (trimmed === ':history') {
+      if (trimmed === ':history' || trimmed === 'history') {
         await showHistory(process.cwd());
         continue;
       }
 
-      if (trimmed.startsWith(':provider ')) {
-        const target = trimmed.replace(':provider ', '').trim();
+      if (trimmed.startsWith(':provider ') || trimmed.startsWith('provider ')) {
+        const target = trimmed.replace(/^:?provider\s+/, '').trim();
         if (providers.has(target)) {
           currentProvider = target;
-          console.log(`Active provider set to: ${c.bold}${currentProvider}${c.reset}\n`);
+          console.log(`Active provider set to: ${c.bold}${c.green}${currentProvider}${c.reset}\n`);
         } else {
           console.log(`${c.red}Unknown provider "${target}". Available: ${Array.from(providers.keys()).join(', ')}${c.reset}\n`);
         }
