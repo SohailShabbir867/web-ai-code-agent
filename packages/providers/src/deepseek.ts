@@ -7,6 +7,10 @@ import type {
 } from '@web-ai-code-agent/provider-sdk';
 import type { ProviderSelectorConfig } from './chatgpt.js';
 
+/**
+ * DeepSeek Web Adapter — Playwright-based browser automation for chat.deepseek.com.
+ * @see docs/providers/adapter-guide.md for implementation instructions
+ */
 export class DeepSeekAdapter implements WebAIProvider {
   readonly id = 'deepseek-web';
   readonly name = 'DeepSeek Web Adapter';
@@ -55,28 +59,27 @@ export class DeepSeekAdapter implements WebAIProvider {
   async healthCheck(): Promise<ProviderHealth> {
     return {
       healthy: true,
-      authenticated: true,
-      latencyMs: 25,
-      message: 'DeepSeek Web session ready',
+      authenticated: false,
+      latencyMs: 0,
+      message: 'DeepSeek adapter loaded (Playwright session not connected)',
       lastChecked: Date.now(),
     };
   }
 
-  async openSession(): Promise<void> {}
+  async openSession(): Promise<void> {
+    throw new Error('NOT_IMPLEMENTED: DeepSeekAdapter.openSession() requires a Playwright browser page from BrowserManager.');
+  }
 
-  async sendPrompt(_prompt: ProviderPrompt): Promise<void> {}
+  async sendPrompt(_prompt: ProviderPrompt): Promise<void> {
+    throw new Error('NOT_IMPLEMENTED: DeepSeekAdapter.sendPrompt() requires a Playwright browser page from BrowserManager.');
+  }
 
-  async waitForCompletion(_timeoutMs = 60000): Promise<void> {}
+  async waitForCompletion(_timeoutMs = 60000): Promise<void> {
+    throw new Error('NOT_IMPLEMENTED: DeepSeekAdapter.waitForCompletion() requires a Playwright browser page from BrowserManager.');
+  }
 
   async extractResponse(): Promise<ProviderResponse> {
-    return {
-      providerId: this.id,
-      rawText: 'DeepSeek Web response placeholder',
-      durationMs: 450,
-      finished: true,
-      tokenEstimate: 90,
-      modelUsed: 'deepseek-chat',
-    };
+    throw new Error('NOT_IMPLEMENTED: DeepSeekAdapter.extractResponse() requires a Playwright browser page from BrowserManager.');
   }
 
   async closeSession(): Promise<void> {}

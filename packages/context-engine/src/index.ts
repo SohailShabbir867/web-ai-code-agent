@@ -1,6 +1,8 @@
 import { SecretScanner } from './secret-scanner.js';
 import { ContextRanker, RankedContextSnippet } from './context-ranker.js';
 import { RepoIndexer, FileOutline } from './repo-indexer.js';
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
 
 export * from './secret-scanner.js';
 export * from './context-ranker.js';
@@ -14,6 +16,25 @@ export interface ContextQuery {
   includeRepoMap?: boolean;
 }
 
+/** Directories to always skip when scanning workspace files. */
+const IGNORED_DIRS = new Set([
+  'node_modules', '.git', 'dist', 'out', '.cache', '.turbo',
+  'coverage', '.next', '.nuxt', '__pycache__', '.venv', 'vendor',
+]);
+
+/** File extensions considered source code (text files safe to read). */
+const TEXT_EXTENSIONS = new Set([
+  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs',
+  '.json', '.yaml', '.yml', '.toml',
+  '.md', '.txt', '.html', '.css', '.scss',
+  '.py', '.go', '.rs', '.java', '.rb', '.sh', '.bash',
+  '.sql', '.graphql', '.prisma', '.env.example',
+  '.vue', '.svelte', '.astro',
+]);
+
+/** Maximum file size in bytes to include in context (512 KB). */
+const MAX_FILE_SIZE = 512 * 1024;
+
 export class ContextEngine {
   private scanner: SecretScanner;
   private ranker: ContextRanker;
@@ -25,17 +46,59 @@ export class ContextEngine {
     this.indexer = new RepoIndexer();
   }
 
+  /**
+   * Recursively walks the workspace directory and collects text source files,
+   * skipping ignored directories, binary files, and files exceeding the size limit.
+   */
+  private async scanWorkspaceFiles(
+    dir: string,
+    maxFiles = 200,
+  ): Promise<Array<{ filePath: string; content: string }>> {
+    const files: Array<{ filePath: string; content: string }> = [];
+
+    const walk = async (currentDir: string): Promise<void> => {
+      if (files.length >= maxFiles) return;
+
+      let entries: import('node:fs').Dirent[];
+      try {
+        entries = await fs.readdir(currentDir, { withFileTypes: true });
+      } catch {
+        return; // Permission denied or inaccessible directory
+      }
+
+      for (const entry of entries) {
+        if (files.length >= maxFiles) break;
+
+        if (entry.isDirectory()) {
+          if (!IGNORED_DIRS.has(entry.name) && !entry.name.startsWith('.')) {
+            await walk(path.join(currentDir, entry.name));
+          }
+        } else if (entry.isFile()) {
+          const ext = path.extname(entry.name).toLowerCase();
+          if (!TEXT_EXTENSIONS.has(ext)) continue;
+
+          const fullPath = path.join(currentDir, entry.name);
+          try {
+            const stat = await fs.stat(fullPath);
+            if (stat.size > MAX_FILE_SIZE || stat.size === 0) continue;
+
+            const content = await fs.readFile(fullPath, 'utf-8');
+            const relativePath = path.relative(this.workspaceRoot, fullPath).replace(/\\/g, '/');
+            files.push({ filePath: relativePath, content });
+          } catch {
+            // Skip unreadable files
+          }
+        }
+      }
+    };
+
+    await walk(dir);
+    return files;
+  }
+
   async collectContext(query: ContextQuery): Promise<RankedContextSnippet[]> {
-    const candidateFiles = [
-      {
-        filePath: 'src/main.ts',
-        content: `import express from 'express';\nexport class Application {\n  start(): void {}\n}\n`,
-      },
-      {
-        filePath: 'package.json',
-        content: `{\n  "name": "sample-app",\n  "version": "1.0.0"\n}\n`,
-      },
-    ];
+    // Scan real workspace files instead of using hardcoded placeholders
+    const candidateFiles = await this.scanWorkspaceFiles(this.workspaceRoot);
 
     // Filter out sensitive files
     const safeFiles = candidateFiles.filter((f) => !this.scanner.isSensitiveFilePath(f.filePath));

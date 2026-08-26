@@ -7,6 +7,10 @@ import type {
 } from '@web-ai-code-agent/provider-sdk';
 import type { ProviderSelectorConfig } from './chatgpt.js';
 
+/**
+ * Claude Web Adapter — Playwright-based browser automation for claude.ai.
+ * @see docs/providers/adapter-guide.md for implementation instructions
+ */
 export class ClaudeAdapter implements WebAIProvider {
   readonly id = 'claude-web';
   readonly name = 'Claude Web Adapter';
@@ -52,28 +56,27 @@ export class ClaudeAdapter implements WebAIProvider {
   async healthCheck(): Promise<ProviderHealth> {
     return {
       healthy: true,
-      authenticated: true,
-      latencyMs: 25,
-      message: 'Claude Web session ready',
+      authenticated: false,
+      latencyMs: 0,
+      message: 'Claude adapter loaded (Playwright session not connected)',
       lastChecked: Date.now(),
     };
   }
 
-  async openSession(): Promise<void> {}
+  async openSession(): Promise<void> {
+    throw new Error('NOT_IMPLEMENTED: ClaudeAdapter.openSession() requires a Playwright browser page from BrowserManager.');
+  }
 
-  async sendPrompt(_prompt: ProviderPrompt): Promise<void> {}
+  async sendPrompt(_prompt: ProviderPrompt): Promise<void> {
+    throw new Error('NOT_IMPLEMENTED: ClaudeAdapter.sendPrompt() requires a Playwright browser page from BrowserManager.');
+  }
 
-  async waitForCompletion(_timeoutMs = 60000): Promise<void> {}
+  async waitForCompletion(_timeoutMs = 60000): Promise<void> {
+    throw new Error('NOT_IMPLEMENTED: ClaudeAdapter.waitForCompletion() requires a Playwright browser page from BrowserManager.');
+  }
 
   async extractResponse(): Promise<ProviderResponse> {
-    return {
-      providerId: this.id,
-      rawText: 'Claude Web response placeholder',
-      durationMs: 500,
-      finished: true,
-      tokenEstimate: 80,
-      modelUsed: 'claude-3-5-sonnet',
-    };
+    throw new Error('NOT_IMPLEMENTED: ClaudeAdapter.extractResponse() requires a Playwright browser page from BrowserManager.');
   }
 
   async closeSession(): Promise<void> {}

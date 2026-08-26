@@ -18,31 +18,76 @@ export class ActionEngine {
     this.gitTools = new GitTools(workspaceRoot);
   }
 
+  /**
+   * Validates that a required field exists on the action payload.
+   * Throws a descriptive error instead of crashing with "Cannot read properties of undefined".
+   */
+  private requireField<T>(action: ActionPayload, field: keyof ActionPayload, label: string): NonNullable<T> {
+    const value = action[field];
+    if (value === undefined || value === null || value === '') {
+      throw new Error(
+        `ACTION_ERROR: Action "${action.type}" (id: ${action.id}) requires a "${label}" field, but it was ${value === '' ? 'empty' : 'missing'}.`,
+      );
+    }
+    return value as NonNullable<T>;
+  }
+
   async execute(action: ActionPayload): Promise<ActionResult> {
     const start = Date.now();
     try {
       let output: unknown;
       switch (action.type) {
-        case 'file.read':
-          output = await this.fileTools.readFile(action.path!);
+        case 'file.read': {
+          const filePath = this.requireField<string>(action, 'path', 'path');
+          output = await this.fileTools.readFile(filePath);
           break;
+        }
         case 'file.write':
-        case 'file.create':
-          await this.fileTools.writeFile(action.path!, action.content || '');
-          output = `Wrote to ${action.path}`;
+        case 'file.create': {
+          const filePath = this.requireField<string>(action, 'path', 'path');
+          await this.fileTools.writeFile(filePath, action.content || '');
+          output = `Wrote to ${filePath}`;
           break;
-        case 'file.delete':
-          await this.fileTools.deleteFile(action.path!);
-          output = `Deleted ${action.path}`;
+        }
+        case 'file.delete': {
+          const filePath = this.requireField<string>(action, 'path', 'path');
+          await this.fileTools.deleteFile(filePath);
+          output = `Deleted ${filePath}`;
           break;
-        case 'file.patch':
-          await this.fileTools.applyPatch(action.path!, action.patch || action.content || '');
-          output = `Patched ${action.path}`;
+        }
+        case 'file.patch': {
+          const filePath = this.requireField<string>(action, 'path', 'path');
+          const patchContent = action.patch || action.content;
+          if (!patchContent) {
+            throw new Error(`ACTION_ERROR: Action "file.patch" requires either "patch" or "content" field.`);
+          }
+          await this.fileTools.applyPatch(filePath, patchContent);
+          output = `Patched ${filePath}`;
           break;
+        }
+        case 'file.rename': {
+          const sourcePath = this.requireField<string>(action, 'path', 'path');
+          const targetPath = this.requireField<string>(action, 'targetPath', 'targetPath');
+          const content = await this.fileTools.readFile(sourcePath);
+          await this.fileTools.writeFile(targetPath, content);
+          await this.fileTools.deleteFile(sourcePath);
+          output = `Renamed ${sourcePath} → ${targetPath}`;
+          break;
+        }
         case 'terminal.run':
-        case 'test.run':
-          output = await this.terminalTools.runCommand(action.command!);
+        case 'test.run': {
+          const command = this.requireField<string>(action, 'command', 'command');
+          output = await this.terminalTools.runCommand(command);
           break;
+        }
+        case 'search.workspace':
+        case 'symbol.find':
+        case 'diagnostics.get': {
+          // These action types require IDE integration (VS Code Language Server).
+          // In standalone CLI mode, return a descriptive message.
+          output = { message: `Action type "${action.type}" requires VS Code extension integration. Query: ${action.query || 'none'}` };
+          break;
+        }
         case 'git.status':
           output = await this.gitTools.status();
           break;
@@ -57,7 +102,7 @@ export class ActionEngine {
           output = 'Rolled back local workspace changes';
           break;
         default:
-          throw new Error(`Unknown action type: ${(action as any).type}`);
+          throw new Error(`ACTION_ERROR: Unknown action type "${(action as any).type}". Supported types: file.read, file.write, file.create, file.delete, file.patch, file.rename, terminal.run, test.run, git.status, git.diff, git.checkpoint, git.rollback`);
       }
 
       return {

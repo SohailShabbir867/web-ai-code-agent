@@ -1,12 +1,55 @@
+# Dependencies
 node_modules/
+
+# Build outputs
 dist/
 out/
+*.tsbuildinfo
+
+# Turbo cache
 .turbo/
 .cache/
-*.tsbuildinfo
-*.log
+
+# Coverage
+coverage/
+*.lcov
+
+# Environment files
 .env
 .env.local
+.env.*.local
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# IDE
+.vscode/settings.json
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
 .DS_Store
 Thumbs.db
+Desktop.ini
+
+# Local database
 .web-ai-agent-db.json
+.web-ai-agent-db.json.*.tmp
+
+# Docker volumes
+docker-data/
+
+# VS Code Extension packaging
+*.vsix
+
+# Test artifacts
+test-results/
+playwright-report/
+
+# Crash dumps
+*.heapsnapshot
+core.*

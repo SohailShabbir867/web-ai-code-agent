@@ -207,16 +207,94 @@ ${c.bold}Available Commands:${c.reset}
   rl.close();
 }
 
+const VERSION = '0.1.0';
+
+const KNOWN_PROVIDERS = ['mock-provider', 'chatgpt-web', 'deepseek-web', 'claude-web', 'gemini-web'];
+
+function printHelp() {
+  console.log(`
+${c.cyan}${c.bold}Web AI Code Agent CLI v${VERSION}${c.reset}
+${c.gray}Local-first, privacy-preserving AI pair programming platform${c.reset}
+
+${c.bold}USAGE:${c.reset}
+  web-ai-agent [options] [prompt]
+
+${c.bold}OPTIONS:${c.reset}
+  --help, -h              Show this help message
+  --version, -v           Show version number
+  --health                Run provider health checks
+  --history               Display recent task and audit history
+  --provider <id>         Select AI provider (default: mock-provider)
+
+${c.bold}PROVIDERS:${c.reset}
+  ${KNOWN_PROVIDERS.join(', ')}
+
+${c.bold}EXAMPLES:${c.reset}
+  web-ai-agent                                    Start interactive REPL
+  web-ai-agent "Fix the auth bug in login.ts"     Run a single task
+  web-ai-agent --provider chatgpt-web "Refactor"  Use specific provider
+  web-ai-agent --health                           Check provider status
+
+${c.bold}INTERACTIVE COMMANDS:${c.reset}
+  :help          Show available REPL commands
+  :health        Check provider health
+  :history       Show task history
+  :provider <id> Switch active provider
+  :exit          Exit the CLI
+`);
+}
+
 async function main() {
+  const args = process.argv.slice(2);
+
+  // Handle --version / -v early
+  if (args.includes('--version') || args.includes('-v')) {
+    console.log(VERSION);
+    return;
+  }
+
+  // Handle --help early
+  if (args.includes('--help') || (args.includes('-h') && !args.includes('--health'))) {
+    printHelp();
+    return;
+  }
+
   printBanner();
 
   const workspaceRoot = process.cwd();
   const providers = initProviders();
   const orchestrator = new AgentOrchestrator(workspaceRoot, providers);
 
-  const args = process.argv.slice(2);
+  // --- Graceful Shutdown ---
+  let isShuttingDown = false;
+  const shutdown = async (reason) => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+    console.log(`\n${c.yellow}[Shutdown] ${reason}. Cleaning up...${c.reset}`);
+    try {
+      // Close any open browser sessions
+      const browserManager = new BrowserManager();
+      if (browserManager.isOpen()) {
+        await browserManager.close();
+      }
+    } catch {
+      // Best-effort cleanup
+    }
+    process.exit(0);
+  };
 
-  if (args.includes('--health') || args.includes('-h')) {
+  process.on('SIGINT', () => shutdown('Received SIGINT (Ctrl+C)'));
+  process.on('SIGTERM', () => shutdown('Received SIGTERM'));
+  process.on('uncaughtException', (err) => {
+    console.error(`\n${c.red}[Fatal] Uncaught Exception:${c.reset}`, err.message);
+    shutdown('Uncaught exception').then(() => process.exit(1));
+  });
+  process.on('unhandledRejection', (reason) => {
+    console.error(`\n${c.red}[Fatal] Unhandled Promise Rejection:${c.reset}`, reason);
+    shutdown('Unhandled rejection').then(() => process.exit(1));
+  });
+
+  if (args.includes('--health')) {
     await runHealthCheck(providers);
     return;
   }
@@ -226,13 +304,35 @@ async function main() {
     return;
   }
 
+  // Validate --provider flag
+  const providerFlagIdx = args.indexOf('--provider');
+  let selectedProvider = 'mock-provider';
+  if (providerFlagIdx >= 0) {
+    const providerArg = args[providerFlagIdx + 1];
+    if (!providerArg || providerArg.startsWith('-')) {
+      console.error(`${c.red}Error: --provider flag requires a provider ID.${c.reset}`);
+      console.log(`Available providers: ${KNOWN_PROVIDERS.join(', ')}`);
+      process.exit(1);
+    }
+    if (!KNOWN_PROVIDERS.includes(providerArg)) {
+      console.error(`${c.red}Error: Unknown provider "${providerArg}".${c.reset}`);
+      console.log(`Available providers: ${KNOWN_PROVIDERS.join(', ')}`);
+      process.exit(1);
+    }
+    selectedProvider = providerArg;
+  }
+
   // Check for inline prompt argument
-  const promptArgIndex = args.findIndex((arg) => !arg.startsWith('-'));
-  if (promptArgIndex >= 0) {
-    const prompt = args.slice(promptArgIndex).join(' ');
-    const providerFlagIdx = args.indexOf('--provider');
-    const provider = providerFlagIdx >= 0 ? args[providerFlagIdx + 1] : 'mock-provider';
-    await executeTask(orchestrator, prompt, 'custom', provider);
+  const nonFlagArgs = args.filter((arg, i) => {
+    if (arg.startsWith('-')) return false;
+    // Skip the value following --provider
+    if (i > 0 && args[i - 1] === '--provider') return false;
+    return true;
+  });
+
+  if (nonFlagArgs.length > 0) {
+    const prompt = nonFlagArgs.join(' ');
+    await executeTask(orchestrator, prompt, 'custom', selectedProvider);
     return;
   }
 

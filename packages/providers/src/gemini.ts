@@ -7,6 +7,10 @@ import type {
 } from '@web-ai-code-agent/provider-sdk';
 import type { ProviderSelectorConfig } from './chatgpt.js';
 
+/**
+ * Gemini Web Adapter — Playwright-based browser automation for gemini.google.com.
+ * @see docs/providers/adapter-guide.md for implementation instructions
+ */
 export class GeminiAdapter implements WebAIProvider {
   readonly id = 'gemini-web';
   readonly name = 'Gemini Web Adapter';
@@ -56,28 +60,27 @@ export class GeminiAdapter implements WebAIProvider {
   async healthCheck(): Promise<ProviderHealth> {
     return {
       healthy: true,
-      authenticated: true,
-      latencyMs: 30,
-      message: 'Gemini Web session ready',
+      authenticated: false,
+      latencyMs: 0,
+      message: 'Gemini adapter loaded (Playwright session not connected)',
       lastChecked: Date.now(),
     };
   }
 
-  async openSession(): Promise<void> {}
+  async openSession(): Promise<void> {
+    throw new Error('NOT_IMPLEMENTED: GeminiAdapter.openSession() requires a Playwright browser page from BrowserManager.');
+  }
 
-  async sendPrompt(_prompt: ProviderPrompt): Promise<void> {}
+  async sendPrompt(_prompt: ProviderPrompt): Promise<void> {
+    throw new Error('NOT_IMPLEMENTED: GeminiAdapter.sendPrompt() requires a Playwright browser page from BrowserManager.');
+  }
 
-  async waitForCompletion(_timeoutMs = 60000): Promise<void> {}
+  async waitForCompletion(_timeoutMs = 60000): Promise<void> {
+    throw new Error('NOT_IMPLEMENTED: GeminiAdapter.waitForCompletion() requires a Playwright browser page from BrowserManager.');
+  }
 
   async extractResponse(): Promise<ProviderResponse> {
-    return {
-      providerId: this.id,
-      rawText: 'Gemini Web response placeholder',
-      durationMs: 400,
-      finished: true,
-      tokenEstimate: 70,
-      modelUsed: 'gemini-1.5-pro',
-    };
+    throw new Error('NOT_IMPLEMENTED: GeminiAdapter.extractResponse() requires a Playwright browser page from BrowserManager.');
   }
 
   async closeSession(): Promise<void> {}

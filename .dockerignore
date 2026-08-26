@@ -1,0 +1,12 @@
+node_modules
+dist
+.git
+.github
+*.md
+!README.md
+!CHANGELOG.md
+tests
+docs
+coverage
+.env*
+.web-ai-agent-db.json
