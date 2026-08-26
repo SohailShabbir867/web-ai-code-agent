@@ -38,6 +38,8 @@ export function isTerminalState(status: TaskStatus): boolean {
  * Check if a state transition is valid according to the state machine
  */
 export function isValidTaskStateTransition(from: TaskStatus, to: TaskStatus): boolean {
+  // Terminal states permit no further transitions, including a self-loop back to the same terminal state.
+  if (isTerminalState(from)) return false;
   if (from === to) return true;
   const allowed = VALID_TASK_STATE_TRANSITIONS[from];
   return allowed ? allowed.includes(to) : false;

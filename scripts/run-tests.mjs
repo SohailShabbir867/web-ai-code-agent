@@ -8,7 +8,12 @@ import { TypedEventEmitter } from '../packages/shared/dist/events.js';
 import { SecretScanner } from '../packages/context-engine/dist/secret-scanner.js';
 import { TerminalTools } from '../packages/action-engine/dist/terminal-tools.js';
 import { MockWebAIProvider } from '../packages/provider-sdk/dist/mock.js';
-import { ChatGPTAdapter } from '../packages/providers/dist/chatgpt.js';
+import {
+  ChatGPTAdapter,
+  ClaudeAdapter,
+  DeepSeekAdapter,
+  GeminiAdapter,
+} from '../packages/providers/dist/index.js';
 import {
   PROTOCOL_VERSION,
   createProtocolMessage,
@@ -189,8 +194,46 @@ const markdownRaw = 'Here is the plan:\n```json\n{\n  "action": "fix"\n}\n```\nD
 assert.strictEqual(extractJSONCandidate(markdownRaw), '{\n  "action": "fix"\n}');
 console.log('✔ Part 3: Versioned Wire Protocol & Message Serialization passed\n');
 
-// 4. Part 8 Test: SecretScanner
-console.log('[Test 4 - Part 8] SecretScanner: detection and redaction');
+// 4. Part 4 & 5 Test: MockWebAIProvider
+console.log('[Test 4 - Part 4/5] MockWebAIProvider: Extraction, Streaming & Health');
+const mockProvider = new MockWebAIProvider();
+const health = await mockProvider.healthCheck();
+assert.strictEqual(health.healthy, true);
+const response = await mockProvider.extractResponse();
+assert.strictEqual(response.finished, true);
+assert.ok(response.rawText.includes('Mock automated resolution'));
+
+// Test streaming generator
+const streamedChunks = [];
+for await (const chunk of mockProvider.streamResponse()) {
+  streamedChunks.push(chunk);
+}
+assert.ok(streamedChunks.length > 0);
+console.log('✔ Part 4/5: MockWebAIProvider passed\n');
+
+// 5. Part 6 & 7 Test: AI Web Adapters (ChatGPT, Claude, DeepSeek, Gemini)
+console.log('[Test 5 - Part 6/7] Web Adapters: Capabilities, Fallback Selectors & Health');
+const chatgpt = new ChatGPTAdapter();
+assert.strictEqual(chatgpt.capabilities.supportsCode, true);
+assert.ok(chatgpt.selectors.inputSelectors.length >= 2);
+assert.ok(chatgpt.selectors.submitButtonSelectors.length >= 2);
+
+const claude = new ClaudeAdapter();
+assert.strictEqual(claude.capabilities.supportsLongContext, true);
+assert.ok(claude.selectors.inputSelectors.length >= 2);
+
+const deepseek = new DeepSeekAdapter();
+assert.strictEqual(deepseek.capabilities.supportsCode, true);
+assert.ok(deepseek.selectors.inputSelectors.length >= 2);
+
+const gemini = new GeminiAdapter();
+assert.strictEqual(gemini.capabilities.supportsImages, true);
+assert.ok(gemini.selectors.inputSelectors.length >= 2);
+
+console.log('✔ Part 6/7: Web AI Adapters (ChatGPT, Claude, DeepSeek, Gemini) passed\n');
+
+// 6. Part 8 Test: SecretScanner
+console.log('[Test 6 - Part 8] SecretScanner: detection and redaction');
 const scanner = new SecretScanner();
 assert.strictEqual(scanner.isSensitiveFilePath('.env'), true);
 assert.strictEqual(scanner.isSensitiveFilePath('id_rsa'), true);
@@ -200,30 +243,13 @@ assert.strictEqual(redaction.foundSecretsCount, 1);
 assert.ok(redaction.sanitized.includes('[REDACTED_SECRET_'));
 console.log('✔ Part 8: SecretScanner passed\n');
 
-// 5. Part 11 Test: TerminalTools Risk Classification
-console.log('[Test 5 - Part 11] TerminalTools: Risk Level Classification');
+// 7. Part 11 Test: TerminalTools Risk Classification
+console.log('[Test 7 - Part 11] TerminalTools: Risk Level Classification');
 const terminal = new TerminalTools(process.cwd());
 assert.strictEqual(terminal.classifyRisk('rm -rf /'), 'critical');
 assert.strictEqual(terminal.classifyRisk('npm install express'), 'high');
 assert.strictEqual(terminal.classifyRisk('npm test'), 'medium');
 assert.strictEqual(terminal.classifyRisk('git status'), 'low');
 console.log('✔ Part 11: TerminalTools passed\n');
-
-// 6. Part 4 & 5 Test: MockWebAIProvider
-console.log('[Test 6 - Part 4/5] MockWebAIProvider: Extraction and Health');
-const mockProvider = new MockWebAIProvider();
-const health = await mockProvider.healthCheck();
-assert.strictEqual(health.healthy, true);
-const response = await mockProvider.extractResponse();
-assert.strictEqual(response.finished, true);
-assert.ok(response.rawText.includes('Mock automated resolution'));
-console.log('✔ Part 4/5: MockWebAIProvider passed\n');
-
-// 7. Part 6 Test: ChatGPTAdapter
-console.log('[Test 7 - Part 6] ChatGPTAdapter: Capabilities and Selectors');
-const gpt = new ChatGPTAdapter();
-assert.strictEqual(gpt.capabilities.supportsCode, true);
-assert.ok(gpt.selectors.inputSelector.includes('prompt-textarea'));
-console.log('✔ Part 6: ChatGPTAdapter passed\n');
 
 console.log('All tests passed successfully! (7/7 test suites passed)');

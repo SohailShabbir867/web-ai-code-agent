@@ -287,10 +287,13 @@ export class TypedEventEmitter<Events extends Record<string, any> = AgentEventMa
 
   /**
    * Returns the count of registered listeners for an event, or total count across all events if omitted.
+   * Note: `once()` listeners are tracked in `onceListeners` purely for bookkeeping, but the actual
+   * dispatched listener is the wrapped version stored in `listeners` (added via `on()` inside `once()`).
+   * Counting both maps would double-count every pending once-listener, so only `listeners` is summed here.
    */
   listenerCount<K extends keyof Events>(event?: K): number {
     if (event !== undefined) {
-      return (this.listeners.get(event)?.size ?? 0) + (this.onceListeners.get(event)?.size ?? 0);
+      return this.listeners.get(event)?.size ?? 0;
     }
     let total = 0;
     for (const set of this.listeners.values()) {
