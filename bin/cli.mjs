@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 
 import * as readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
@@ -52,8 +52,9 @@ async function runHealthCheck(providers) {
     try {
       const health = await provider.healthCheck();
       const statusIcon = health.healthy ? `${c.green}✔ READY${c.reset}` : `${c.yellow}⚠ WARNING${c.reset}`;
+      const authIcon = health.authenticated ? `${c.green}Yes${c.reset}` : `${c.gray}No${c.reset}`;
       console.log(`  • ${c.bold}${provider.name}${c.reset} [${c.cyan}${id}${c.reset}]: ${statusIcon}`);
-      console.log(`    ${c.gray}Latency: ${health.latencyMs}ms | Auth: ${health.authenticated ? 'Yes' : 'No'} | ${health.message}${c.reset}`);
+      console.log(`    ${c.gray}Latency: ${health.latencyMs}ms | Auth: ${authIcon} | ${health.message}${c.reset}`);
     } catch (err) {
       console.log(`  • ${c.bold}${provider.name}${c.reset}: ${c.red}✖ ERROR (${err.message})${c.reset}`);
     }
@@ -78,7 +79,7 @@ async function showHistory(workspaceRoot) {
     }
   }
 
-  console.log(`\n${c.bold}🛡️ Recent Security Audit Logs (${audits.length} entries):${c.reset}\n`);
+  console.log(`\n${c.bold}🛡️  Recent Security Audit Logs (${audits.length} entries):${c.reset}\n`);
   if (audits.length === 0) {
     console.log(`  ${c.gray}No audit logs recorded yet.${c.reset}\n`);
   } else {
@@ -90,58 +91,117 @@ async function showHistory(workspaceRoot) {
   console.log('');
 }
 
+// ---------------------------------------------------------------------------
+// Spinner — shows animated dots while waiting for AI response
+// ---------------------------------------------------------------------------
+let _spinnerInterval = null;
+let _spinnerLabel = '';
+const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+let _spinnerIdx = 0;
+
+function startSpinner(label = 'Thinking') {
+  _spinnerLabel = label;
+  _spinnerIdx = 0;
+  if (_spinnerInterval) clearInterval(_spinnerInterval);
+  _spinnerInterval = setInterval(() => {
+    const frame = SPINNER_FRAMES[_spinnerIdx % SPINNER_FRAMES.length];
+    process.stdout.write(`\r${c.cyan}${frame}${c.reset} ${c.gray}${_spinnerLabel}...${c.reset}   `);
+    _spinnerIdx++;
+  }, 80);
+}
+
+function stopSpinner() {
+  if (_spinnerInterval) {
+    clearInterval(_spinnerInterval);
+    _spinnerInterval = null;
+    process.stdout.write('\r' + ' '.repeat(60) + '\r'); // clear the spinner line
+  }
+}
+
+// Track open browser contexts for graceful shutdown
+const openBrowserContexts = [];
+
+// ---------------------------------------------------------------------------
+// executeTask — runs one agent task with listener cleanup + spinner
+// ---------------------------------------------------------------------------
 async function executeTask(orchestrator, providers, prompt, taskType = 'custom', preferredProvider = 'mock-provider') {
   const taskId = `task_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-  console.log(`\n${c.bold}🚀 Starting Task:${c.reset} "${c.cyan}${prompt}${c.reset}" [Type: ${taskType}, Provider: ${preferredProvider}]\n`);
+  console.log(`\n${c.bold}🚀 Starting Task:${c.reset} "${c.cyan}${prompt}${c.reset}" [Provider: ${c.yellow}${preferredProvider}${c.reset}]\n`);
 
-  orchestrator.on('task.statusChanged', (data) => {
+  // Collect unsubscribe functions — prevents MaxListeners leak across tasks
+  const unsubs = [];
+
+  unsubs.push(orchestrator.on('task.statusChanged', (data) => {
     if (data.taskId === taskId) {
-      console.log(`  ${c.magenta}▶ State:${c.reset} ${c.bold}${data.to}${c.reset}`);
+      process.stdout.write(`\r${c.magenta}▶${c.reset} ${c.bold}${data.to.padEnd(25)}${c.reset}\n`);
     }
-  });
+  }));
 
-  orchestrator.on('task.response', (data) => {
+  unsubs.push(orchestrator.on('task.response', (data) => {
     if (data.taskId === taskId && data.summary) {
-      console.log(`\n${c.cyan}${c.bold}💬 Response from ${preferredProvider}:${c.reset}\n${data.summary}\n`);
+      stopSpinner();
+      const tokenEst = Math.round(data.summary.length / 4);
+      console.log(`\n${c.cyan}${c.bold}💬 Response from ${preferredProvider}:${c.reset} ${c.gray}(~${tokenEst} tokens)${c.reset}\n`);
+      console.log(data.summary);
+      console.log('');
     }
-  });
+  }));
 
-  orchestrator.on('action.started', (data) => {
+  unsubs.push(orchestrator.on('action.started', (data) => {
     if (data.taskId === taskId) {
+      stopSpinner();
       console.log(`    ${c.blue}⚡ Action:${c.reset} ${data.action.type} -> ${data.action.path || data.action.command || ''} (${c.yellow}${data.action.risk} risk${c.reset})`);
     }
-  });
+  }));
 
-  orchestrator.on('action.completed', (data) => {
+  unsubs.push(orchestrator.on('action.completed', (data) => {
     if (data.taskId === taskId) {
       const icon = data.result.success ? `${c.green}✔` : `${c.red}✖`;
       console.log(`    ${icon} Finished in ${data.result.durationMs}ms${c.reset}`);
     }
-  });
+  }));
 
-  orchestrator.on('task.completed', (data) => {
+  unsubs.push(orchestrator.on('task.retrying', (data) => {
     if (data.taskId === taskId) {
-      console.log(`\n${c.green}${c.bold}🎉 Task Completed Successfully in ${data.durationMs}ms!${c.reset}\n`);
+      stopSpinner();
+      console.log(`\n${c.yellow}🔄 Retrying — Attempt ${data.iteration}/${data.maxIterations}${c.reset}`);
+      if (data.previousError) {
+        const brief = data.previousError.substring(0, 120);
+        console.log(`  ${c.gray}Error: ${brief}${data.previousError.length > 120 ? '...' : ''}${c.reset}`);
+      }
+      startSpinner('Thinking');
     }
-  });
+  }));
 
-  orchestrator.on('task.failed', (data) => {
+  unsubs.push(orchestrator.on('task.completed', (data) => {
     if (data.taskId === taskId) {
+      stopSpinner();
+      console.log(`\n${c.green}${c.bold}🎉 Task Completed in ${data.durationMs}ms!${c.reset}\n`);
+    }
+  }));
+
+  unsubs.push(orchestrator.on('task.failed', (data) => {
+    if (data.taskId === taskId) {
+      stopSpinner();
       console.log(`\n${c.red}${c.bold}✖ Task Failed: ${data.error}${c.reset}\n`);
     }
-  });
+  }));
 
+  // Auto-launch browser if provider has no active page
   if (preferredProvider !== 'mock-provider' && providers) {
     const provider = providers.get(preferredProvider);
     if (provider && typeof provider.getPage === 'function' && !provider.getPage()) {
       console.log(`\n${c.cyan}🌐 Launching browser session for ${provider.name}...${c.reset}`);
+      console.log(`${c.gray}  (If no browser opens, run 'login ${preferredProvider}' first)${c.reset}`);
       try {
         const browserManager = new BrowserManager();
-        const { page } = await browserManager.openSessionForProvider(preferredProvider, provider.selectors.baseUrl, false);
+        const { context, page } = await browserManager.openSessionForProvider(preferredProvider, provider.selectors.baseUrl, false);
+        if (context) openBrowserContexts.push(context);
         provider.setPage(page);
-        console.log(`${c.green}✔ Browser session connected! Sending prompt to ${provider.name}...${c.reset}\n`);
+        console.log(`${c.green}✔ Browser connected! Sending prompt to ${provider.name}...${c.reset}\n`);
       } catch (err) {
-        console.log(`${c.yellow}Note: Could not automatically launch browser: ${err.message}${c.reset}`);
+        console.log(`${c.yellow}⚠ Browser launch failed: ${err.message}${c.reset}`);
+        console.log(`${c.gray}  Tip: Run 'login ${preferredProvider}' to authenticate first, then retry.${c.reset}\n`);
       }
     }
   }
@@ -162,7 +222,17 @@ async function executeTask(orchestrator, providers, prompt, taskType = 'custom',
     updatedAt: Date.now(),
   };
 
-  await orchestrator.runTask(task);
+  startSpinner(preferredProvider === 'mock-provider' ? 'Processing' : `Waiting for ${preferredProvider}`);
+
+  try {
+    await orchestrator.runTask(task);
+  } finally {
+    stopSpinner();
+    // Unsubscribe ALL listeners — prevents cross-task listener pollution
+    for (const unsub of unsubs) {
+      if (typeof unsub === 'function') unsub();
+    }
+  }
 }
 
 async function runLoginFlow(providerId, providers, rl) {
@@ -192,26 +262,35 @@ async function runLoginFlow(providerId, providers, rl) {
   console.log(`  3. Log in with your normal account in the opened window.`);
   console.log(`\n${c.yellow}👉 When login is finished and you see the chat box, press [Enter] here.${c.reset}\n`);
 
+  let browserLaunched = false;
   try {
     const browserManager = new BrowserManager();
-    const { page } = await browserManager.openSessionForProvider(providerId, url, false);
+    const { context, page } = await browserManager.openSessionForProvider(providerId, url, false);
+    if (context) openBrowserContexts.push(context);
     if (typeof provider.setPage === 'function') {
       provider.setPage(page);
     }
+    browserLaunched = true;
   } catch (err) {
-    console.log(`${c.yellow}Note: Automated browser launch: ${err.message}${c.reset}`);
-    console.log(`${c.gray}You can also open ${url} in your regular browser profile.${c.reset}\n`);
+    console.log(`${c.yellow}⚠ Automated browser launch failed: ${err.message}${c.reset}`);
+    console.log(`${c.gray}  You can manually open ${url} in Chrome, log in, then press Enter below.${c.reset}\n`);
   }
 
   if (rl) {
     await rl.question(`${c.gray}Press [Enter] when login is complete in the browser to continue...${c.reset} `);
   }
 
-  const health = await provider.healthCheck();
-  if (health.authenticated) {
-    console.log(`\n${c.green}${c.bold}✔ Successfully authenticated with ${provider.name}! Session saved locally.${c.reset}\n`);
+  if (!browserLaunched) {
+    // Browser didn't launch — keep provider without a page; user may have logged in manually
+    console.log(`\n${c.yellow}⚠ No browser session attached. Provider is set but tasks may fail until browser is launched.${c.reset}`);
+    console.log(`${c.gray}  Run 'login ${providerId}' again once Chrome/Edge is installed.${c.reset}\n`);
   } else {
-    console.log(`\n${c.green}✔ Session configured for ${provider.name}! (Profile saved in ~/.web-ai-code-agent/profiles/${providerId})${c.reset}\n`);
+    const health = await provider.healthCheck();
+    if (health.authenticated) {
+      console.log(`\n${c.green}${c.bold}✔ Successfully authenticated with ${provider.name}!${c.reset}\n`);
+    } else {
+      console.log(`\n${c.green}✔ Session configured for ${provider.name}! (Profile: ~/.web-ai-code-agent/profiles/${providerId})${c.reset}\n`);
+    }
   }
 
   return providerId;
@@ -325,7 +404,7 @@ ${c.bold}Available Commands:${c.reset}
         continue;
       }
 
-      // Check if user directly typed a provider name like "chatgpt", "deepseek", "claude", "gemini"
+      // Shorthand: just type 'chatgpt', 'claude', etc. to switch provider
       if (PROVIDER_ALIASES[trimmed.toLowerCase()]) {
         currentProvider = PROVIDER_ALIASES[trimmed.toLowerCase()];
         console.log(`\nActive provider set to: ${c.bold}${c.green}${currentProvider}${c.reset} (${providers.get(currentProvider).name})\n`);
@@ -335,6 +414,7 @@ ${c.bold}Available Commands:${c.reset}
       // Execute prompt
       await executeTask(orchestrator, providers, trimmed, 'custom', currentProvider);
     } catch (err) {
+      stopSpinner();
       console.error(`${c.red}Error:${c.reset}`, err.message);
     }
   }
@@ -343,7 +423,6 @@ ${c.bold}Available Commands:${c.reset}
 }
 
 const VERSION = '0.1.0';
-
 const KNOWN_PROVIDERS = ['mock-provider', 'chatgpt-web', 'deepseek-web', 'claude-web', 'gemini-web'];
 
 function printHelp() {
@@ -359,7 +438,7 @@ ${c.bold}OPTIONS:${c.reset}
   --version, -v           Show version number
   --health                Run provider health checks
   --history               Display recent task and audit history
-  --login <id>            Authenticate & connect a Web AI session (e.g. --login chatgpt-web)
+  --login <id>            Authenticate & connect a Web AI session
   --provider <id>         Select AI provider (default: mock-provider)
 
 ${c.bold}PROVIDERS:${c.reset}
@@ -386,13 +465,11 @@ ${c.bold}INTERACTIVE REPL COMMANDS:${c.reset}
 async function main() {
   const args = process.argv.slice(2);
 
-  // Handle --version / -v early
   if (args.includes('--version') || args.includes('-v')) {
     console.log(VERSION);
     return;
   }
 
-  // Handle --help early
   if (args.includes('--help') || (args.includes('-h') && !args.includes('--health'))) {
     printHelp();
     return;
@@ -404,20 +481,16 @@ async function main() {
   const providers = initProviders();
   const orchestrator = new AgentOrchestrator(workspaceRoot, providers);
 
-  // --- Graceful Shutdown ---
+  // Graceful shutdown
   let isShuttingDown = false;
   const shutdown = async (reason) => {
     if (isShuttingDown) return;
     isShuttingDown = true;
+    stopSpinner();
     console.log(`\n${c.yellow}[Shutdown] ${reason}. Cleaning up...${c.reset}`);
-    try {
-      // Close any open browser sessions
-      const browserManager = new BrowserManager();
-      if (browserManager.isOpen()) {
-        await browserManager.close();
-      }
-    } catch {
-      // Best-effort cleanup
+    // Close tracked browser contexts
+    for (const ctx of openBrowserContexts) {
+      try { await ctx.close(); } catch { }
     }
     process.exit(0);
   };
@@ -425,10 +498,12 @@ async function main() {
   process.on('SIGINT', () => shutdown('Received SIGINT (Ctrl+C)'));
   process.on('SIGTERM', () => shutdown('Received SIGTERM'));
   process.on('uncaughtException', (err) => {
+    stopSpinner();
     console.error(`\n${c.red}[Fatal] Uncaught Exception:${c.reset}`, err.message);
     shutdown('Uncaught exception').then(() => process.exit(1));
   });
   process.on('unhandledRejection', (reason) => {
+    stopSpinner();
     console.error(`\n${c.red}[Fatal] Unhandled Promise Rejection:${c.reset}`, reason);
     shutdown('Unhandled rejection').then(() => process.exit(1));
   });
@@ -446,8 +521,9 @@ async function main() {
   if (args.includes('--login') || args[0] === 'login') {
     const targetIdx = args.includes('--login') ? args.indexOf('--login') + 1 : 1;
     const target = args[targetIdx] || 'chatgpt-web';
+    const mappedTarget = PROVIDER_ALIASES[target.toLowerCase()] || target;
     const rl = readline.createInterface({ input, output });
-    await runLoginFlow(target, providers, rl);
+    await runLoginFlow(mappedTarget, providers, rl);
     rl.close();
     return;
   }
@@ -462,18 +538,18 @@ async function main() {
       console.log(`Available providers: ${KNOWN_PROVIDERS.join(', ')}`);
       process.exit(1);
     }
-    if (!KNOWN_PROVIDERS.includes(providerArg)) {
+    const mapped = PROVIDER_ALIASES[providerArg.toLowerCase()] || providerArg;
+    if (!KNOWN_PROVIDERS.includes(mapped)) {
       console.error(`${c.red}Error: Unknown provider "${providerArg}".${c.reset}`);
       console.log(`Available providers: ${KNOWN_PROVIDERS.join(', ')}`);
       process.exit(1);
     }
-    selectedProvider = providerArg;
+    selectedProvider = mapped;
   }
 
   // Check for inline prompt argument
   const nonFlagArgs = args.filter((arg, i) => {
     if (arg.startsWith('-')) return false;
-    // Skip the value following --provider
     if (i > 0 && args[i - 1] === '--provider') return false;
     return true;
   });
@@ -484,7 +560,7 @@ async function main() {
     return;
   }
 
-  // Default: Start interactive session
+  // Default: interactive REPL
   await startInteractiveREPL(orchestrator, providers);
 }
 

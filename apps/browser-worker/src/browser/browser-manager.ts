@@ -90,41 +90,87 @@ export class BrowserManager {
     const profileDir = path.join(os.homedir(), '.web-ai-code-agent', 'profiles', providerId);
     await fs.mkdir(profileDir, { recursive: true });
 
+    const baseArgs = [
+      '--disable-blink-features=AutomationControlled',
+      '--no-sandbox',
+      '--disable-infobars',
+      '--disable-notifications',
+    ];
+
     const launchOpts = {
       headless,
       viewport: { width: 1280, height: 800 },
-      args: [
-        '--disable-blink-features=AutomationControlled',
-        '--no-sandbox',
-      ],
+      args: baseArgs,
     };
 
     let context: any = null;
+    let lastError: Error | null = null;
 
-    // 1. Try default Playwright Chromium
+    // 1. Try Playwright-managed Chromium
     try {
       context = await chromium.launchPersistentContext(profileDir, launchOpts);
     } catch (err: any) {
-      // 2. Try installed Google Chrome
+      lastError = err;
+    }
+
+    // 2. Try system Google Chrome
+    if (!context) {
       try {
         context = await chromium.launchPersistentContext(profileDir, {
           ...launchOpts,
           channel: 'chrome',
         });
-      } catch {
-        // 3. Try installed Microsoft Edge
-        try {
-          context = await chromium.launchPersistentContext(profileDir, {
-            ...launchOpts,
-            channel: 'msedge',
-          });
-        } catch {
-          throw new Error(
-            `Failed to launch browser for ${providerId}. Please run 'npx playwright install chromium' or install Google Chrome/Edge. Details: ${err.message}`,
-          );
-        }
+        lastError = null;
+      } catch (err: any) {
+        lastError = lastError ?? err;
       }
     }
+
+    // 3. Try system Microsoft Edge
+    if (!context) {
+      try {
+        context = await chromium.launchPersistentContext(profileDir, {
+          ...launchOpts,
+          channel: 'msedge',
+        });
+        lastError = null;
+      } catch (err: any) {
+        lastError = lastError ?? err;
+      }
+    }
+
+    // 4. Try common Windows Chrome install path directly
+    if (!context) {
+      const windowsChromePaths = [
+        'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+        'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+        path.join(os.homedir(), 'AppData', 'Local', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      ];
+      for (const chromePath of windowsChromePaths) {
+        try {
+          const stat = await fs.stat(chromePath).catch(() => null);
+          if (!stat) continue;
+          context = await chromium.launchPersistentContext(profileDir, {
+            ...launchOpts,
+            executablePath: chromePath,
+          });
+          lastError = null;
+          break;
+        } catch { /* try next */ }
+      }
+    }
+
+    if (!context) {
+      const hint = 'Run: npx playwright install chromium  OR install Google Chrome/Edge.';
+      throw new Error(
+        `Failed to launch browser for ${providerId}. ${hint}\nOriginal error: ${lastError?.message || 'Unknown'}`,
+      );
+    }
+
+    // Patch navigator.webdriver to reduce bot detection
+    await context.addInitScript(() => {
+      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+    });
 
     const pages = context.pages();
     const page = pages.length > 0 ? pages[0] : await context.newPage();

@@ -1,12 +1,14 @@
-import type {
-  ProviderCapabilities,
-} from '@web-ai-code-agent/provider-sdk';
+﻿import type { ProviderCapabilities } from '@web-ai-code-agent/provider-sdk';
 import { BaseWebAIAdapter, type ProviderSelectorConfig } from './base-adapter.js';
 
 /**
  * ChatGPT Web Adapter — Playwright-based browser automation for chatgpt.com.
  *
- * Automates ChatGPT web UI via Playwright browser session.
+ * Selector notes (2025):
+ * - Input: #prompt-textarea is a Lexical contenteditable div
+ * - Submit: button[data-testid="send-button"] is the most stable selector
+ * - Generating: Stop button appears while streaming
+ * - Response: data-message-author-role="assistant" wraps each AI turn
  */
 export class ChatGPTAdapter extends BaseWebAIAdapter {
   readonly id = 'chatgpt-web';
@@ -25,29 +27,33 @@ export class ChatGPTAdapter extends BaseWebAIAdapter {
     inputSelectors: [
       '#prompt-textarea',
       'div[contenteditable="true"]#prompt-textarea',
+      'div[contenteditable="true"][data-virtualkeyboard-attached]',
       'textarea[placeholder*="Message"]',
-      'textarea[data-id="root"]',
+      '[role="textbox"]',
     ],
     submitButtonSelectors: [
       'button[data-testid="send-button"]',
       'button[aria-label="Send prompt"]',
       'button[aria-label="Send message"]',
-      'button:has(svg[data-icon="arrow-up"])',
+      'button[aria-label="Send Message"]',
+      '[data-testid="composer-submit-button"]',
     ],
     generatingIndicatorSelectors: [
+      'button[data-testid="stop-button"]',
       'button[aria-label="Stop generating"]',
       'button[aria-label="Stop streaming"]',
-      'button[data-testid="stop-button"]',
+      '[data-testid="stop-generating-button"]',
       '.result-streaming',
     ],
     responseContainerSelectors: [
       '[data-message-author-role="assistant"]',
       'div[data-testid*="conversation-turn-"] [data-message-author-role="assistant"]',
       '.markdown.prose',
+      '.prose',
     ],
     lastMessageSelectors: [
-      '[data-message-author-role="assistant"]:last-of-type',
-      'div[data-testid*="conversation-turn-"]:last-of-type [data-message-author-role="assistant"]',
+      '[data-message-author-role="assistant"]',
+      'article[data-testid*="conversation-turn-"] [data-message-author-role="assistant"]',
     ],
   };
 }
