@@ -34,25 +34,38 @@ export abstract class BaseWebAIAdapter implements WebAIProvider {
 
   async healthCheck(): Promise<ProviderHealth> {
     if (!this.page) {
-      return { healthy: true, authenticated: false, latencyMs: 0,
+      return {
+        healthy: true,
+        authenticated: false,
+        latencyMs: 0,
         message: `${this.name} loaded (Session not connected - run 'login ${this.id}' to connect)`,
-        lastChecked: Date.now() };
+        lastChecked: Date.now(),
+      };
     }
     const t0 = Date.now();
     try {
       let isAuthenticated = false;
-      for (const sel of this.selectors.inputSelectors) {
-        try {
-          const visible = await this.page.locator(sel).first().isVisible({ timeout: 1000 }).catch(() => false);
-          if (visible) { isAuthenticated = true; break; }
-        } catch { }
-      }
-      return { healthy: true, authenticated: isAuthenticated, latencyMs: Date.now() - t0,
-        message: isAuthenticated ? `${this.name} active and authenticated` : `${this.name} page loaded but login required`,
-        lastChecked: Date.now() };
+      const combined = this.selectors.inputSelectors.join(', ');
+      try {
+        const visible = await this.page.locator(combined).first().isVisible({ timeout: 1500 }).catch(() => false);
+        if (visible) isAuthenticated = true;
+      } catch { }
+
+      return {
+        healthy: true,
+        authenticated: isAuthenticated,
+        latencyMs: Date.now() - t0,
+        message: isAuthenticated ? `${this.name} active and authenticated` : `${this.name} page loaded (login check pending)`,
+        lastChecked: Date.now(),
+      };
     } catch (err: any) {
-      return { healthy: false, authenticated: false, latencyMs: 0,
-        message: `Health check error: ${err.message}`, lastChecked: Date.now() };
+      return {
+        healthy: false,
+        authenticated: false,
+        latencyMs: 0,
+        message: `Health check error: ${err.message}`,
+        lastChecked: Date.now(),
+      };
     }
   }
 
@@ -61,14 +74,37 @@ export abstract class BaseWebAIAdapter implements WebAIProvider {
     await this.page.goto(this.selectors.baseUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
   }
 
-  private async findFirstVisible(selectors: string[], timeoutMs = 5000): Promise<any | null> {
-    for (const sel of selectors) {
-      try {
-        const loc = this.page.locator(sel).first();
-        await loc.waitFor({ state: 'visible', timeout: timeoutMs });
-        return loc;
-      } catch { }
-    }
+  /**
+   * Fast locator: tests combined CSS query first, with single fallback
+   */
+  private async findInputLocator(timeoutMs = 8000): Promise<any | null> {
+    if (!this.page) return null;
+
+    // 1. Try primary selectors combined with comma (fast single round-trip in Playwright)
+    const combined = this.selectors.inputSelectors.join(', ');
+    try {
+      const loc = this.page.locator(combined).first();
+      await loc.waitFor({ state: 'visible', timeout: timeoutMs });
+      return loc;
+    } catch { }
+
+    // 2. Broad fallbacks
+    const fallbackCombined = [
+      '#prompt-textarea',
+      'div[contenteditable="true"]',
+      '[role="textbox"]',
+      'textarea',
+      'p[data-placeholder]',
+      '.ql-editor',
+      '.ProseMirror',
+    ].join(', ');
+
+    try {
+      const loc = this.page.locator(fallbackCombined).first();
+      await loc.waitFor({ state: 'visible', timeout: 4000 });
+      return loc;
+    } catch { }
+
     return null;
   }
 
@@ -84,139 +120,223 @@ export abstract class BaseWebAIAdapter implements WebAIProvider {
       fullPromptText = `${prompt.userPrompt}\n\n## Context Files:${snippets}`;
     }
 
-    let inputEl: any = await this.findFirstVisible(this.selectors.inputSelectors, 5000);
+    const inputEl = await this.findInputLocator(10000);
     if (!inputEl) {
-      const fallbacks = [
-        '[role="textbox"]', '#prompt-textarea',
-        'div[contenteditable="true"]#prompt-textarea',
-        'div[contenteditable="true"]', '.ql-editor', '.ProseMirror', 'textarea',
-      ];
-      inputEl = await this.findFirstVisible(fallbacks, 8000);
-    }
-    if (!inputEl) {
-      throw new Error(`[${this.id}] Could not find chat input box after 13s. Verify login at ${this.selectors.baseUrl}`);
+      throw new Error(`[${this.id}] Could not find chat input box. Please verify you are logged in at ${this.selectors.baseUrl}`);
     }
 
-    let inserted = false;
-    for (let attempt = 1; attempt <= 3 && !inserted; attempt++) {
+    // Ensure element is focused and in view
+    await inputEl.scrollIntoViewIfNeeded().catch(() => {});
+    await inputEl.click({ force: true }).catch(() => {});
+    await delay(200);
+
+    // Text insertion with progressive fallback
+    let textInserted = false;
+
+    // Strategy A: Native Playwright fill (handles textarea and modern contenteditable Lexical/ProseMirror)
+    try {
+      await inputEl.fill(fullPromptText);
+      await delay(250);
+      const val = await inputEl.evaluate((el: any) => el.value || el.innerText || el.textContent || '').catch(() => '');
+      if (val.trim().length > 0) textInserted = true;
+    } catch { }
+
+    // Strategy B: Focus + select all + keyboard insertText
+    if (!textInserted) {
       try {
-        const tagName: string = await inputEl.evaluate((el: HTMLElement) => el.tagName.toLowerCase()).catch(() => 'div');
-        const isContentEditable: boolean = await inputEl.evaluate((el: HTMLElement) => el.isContentEditable).catch(() => false);
-        await inputEl.click();
-        await delay(150);
-        if (tagName === 'textarea' || tagName === 'input') {
-          await inputEl.fill(fullPromptText);
-        } else if (isContentEditable) {
-          await this.page.keyboard.press('Control+A');
-          await this.page.keyboard.press('Backspace');
-          await delay(100);
-          await this.page.keyboard.insertText(fullPromptText);
-        } else {
-          await inputEl.fill(fullPromptText);
+        await inputEl.click({ force: true });
+        await this.page.keyboard.press('Control+A');
+        await this.page.keyboard.press('Backspace');
+        await delay(100);
+        await this.page.keyboard.insertText(fullPromptText);
+        await delay(300);
+        const val = await inputEl.evaluate((el: any) => el.value || el.innerText || el.textContent || '').catch(() => '');
+        if (val.trim().length > 0) textInserted = true;
+      } catch { }
+    }
+
+    // Strategy C: DOM event dispatch
+    if (!textInserted) {
+      try {
+        await inputEl.evaluate((el: any, text: string) => {
+          if (el.isContentEditable) {
+            el.innerText = text;
+          } else {
+            el.value = text;
+          }
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        }, fullPromptText);
+        await delay(200);
+        textInserted = true;
+      } catch { }
+    }
+
+    // Strategy D: pressSequentially fallback
+    if (!textInserted) {
+      try {
+        await inputEl.pressSequentially(fullPromptText.substring(0, 800), { delay: 5 });
+        textInserted = true;
+      } catch { }
+    }
+
+    await delay(400);
+
+    // Click Submit / Send Button
+    let submitted = false;
+
+    // 1. Try combined submit button selector
+    const submitCombined = this.selectors.submitButtonSelectors.join(', ');
+    try {
+      const btn = this.page.locator(submitCombined).first();
+      const isVisible = await btn.isVisible({ timeout: 1500 }).catch(() => false);
+      if (isVisible) {
+        const isDisabled = await btn.evaluate((b: any) => b.disabled || b.getAttribute('aria-disabled') === 'true').catch(() => false);
+        if (!isDisabled) {
+          await btn.click({ force: true });
+          submitted = true;
         }
-        await delay(400);
-        const insertedText: string = await inputEl.evaluate((el: HTMLElement) =>
-          (el as any).value || el.innerText || el.textContent || ''
-        ).catch(() => '');
-        if (insertedText.trim().length > 0) {
-          inserted = true;
-        } else if (attempt < 3) {
-          await inputEl.click();
-          await this.page.keyboard.press('Control+A');
-          await this.page.keyboard.press('Backspace');
-          await delay(200);
-          await inputEl.pressSequentially(fullPromptText.substring(0, 500), { delay: 15 });
-          inserted = true;
+      }
+    } catch { }
+
+    // 2. Try getByRole('button', { name: /send|submit/i })
+    if (!submitted) {
+      try {
+        const roleBtn = this.page.getByRole('button', { name: /^(send|submit)/i }).first();
+        const isVisible = await roleBtn.isVisible({ timeout: 1000 }).catch(() => false);
+        if (isVisible) {
+          await roleBtn.click({ force: true });
+          submitted = true;
         }
-      } catch (err: any) {
-        if (attempt === 3) throw new Error(`[${this.id}] Failed to insert text after 3 attempts: ${err.message}`);
-        await delay(500 * attempt);
+      } catch { }
+    }
+
+    // 3. Fallback: Enter key in the input box
+    if (!submitted) {
+      try {
+        await inputEl.focus();
+        await inputEl.press('Enter');
+        submitted = true;
+      } catch {
+        await this.page.keyboard.press('Enter');
       }
     }
 
-    await delay(600);
-
-    let submitClicked = false;
-    for (const sel of this.selectors.submitButtonSelectors) {
-      try {
-        const btn = this.page.locator(sel).first();
-        const isVisible = await btn.isVisible({ timeout: 1000 }).catch(() => false);
-        if (!isVisible) continue;
-        const isDisabled = await btn.evaluate((b: HTMLButtonElement) =>
-          b.disabled || b.getAttribute('aria-disabled') === 'true'
-        ).catch(() => false);
-        if (!isDisabled) { await btn.click(); submitClicked = true; break; }
-      } catch { }
-    }
-
-    if (!submitClicked) {
-      try {
-        const sendBtn = this.page.getByRole('button', { name: /^(send|submit)/i });
-        const count = await sendBtn.count().catch(() => 0);
-        if (count > 0) {
-          const btn = sendBtn.first();
-          const isDisabled = await btn.evaluate((b: HTMLButtonElement) =>
-            b.disabled || b.getAttribute('aria-disabled') === 'true'
-          ).catch(() => false);
-          if (!isDisabled) { await btn.click(); submitClicked = true; }
-        }
-      } catch { }
-    }
-
-    if (!submitClicked) await this.page.keyboard.press('Enter');
+    // Brief post-submit settle
+    await delay(1000);
   }
 
+  /**
+   * Helper: Get current text content of the latest assistant message
+   */
+  private async getLatestAssistantText(): Promise<string> {
+    if (!this.page) return '';
+    const combined = this.selectors.lastMessageSelectors.concat(this.selectors.responseContainerSelectors).join(', ');
+    try {
+      const loc = this.page.locator(combined).last();
+      const visible = await loc.isVisible({ timeout: 500 }).catch(() => false);
+      if (visible) {
+        const text = await loc.innerText().catch(() => '');
+        return text.trim();
+      }
+    } catch { }
+    return '';
+  }
+
+  /**
+   * Helper: Check if any stop button / generating indicator is visible
+   */
+  private async isGeneratingActive(): Promise<boolean> {
+    if (!this.page) return false;
+    const combined = this.selectors.generatingIndicatorSelectors.join(', ');
+    try {
+      const visible = await this.page.locator(combined).first().isVisible({ timeout: 400 }).catch(() => false);
+      return visible;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Dual-strategy completion detection:
+   * 1. Monitors stop button disappearance
+   * 2. Monitors text length stability of latest assistant response
+   */
   async waitForCompletion(timeoutMs = 120000): Promise<void> {
     if (!this.page) return;
     const start = Date.now();
-    await delay(2000);
-    let consecutiveDoneChecks = 0;
-    const requiredConsecutiveDone = 2;
+
+    // Settle delay: give browser AI up to 3s to initialize streaming
+    await delay(2500);
+
+    let lastText = '';
+    let stableTextChecks = 0;
+    const requiredStableChecks = 3; // 3 checks at 1s intervals = 3 seconds stable text
+
     while (Date.now() - start < timeoutMs) {
-      let isGenerating = false;
-      for (const sel of this.selectors.generatingIndicatorSelectors) {
-        try {
-          const visible = await this.page.locator(sel).first().isVisible({ timeout: 500 }).catch(() => false);
-          if (visible) { isGenerating = true; break; }
-        } catch { }
+      const isGenerating = await this.isGeneratingActive();
+
+      if (isGenerating) {
+        // Stop button is currently visible — AI is definitely streaming
+        stableTextChecks = 0;
+        await delay(1000);
+        continue;
       }
-      if (!isGenerating) {
-        consecutiveDoneChecks++;
-        if (consecutiveDoneChecks >= requiredConsecutiveDone) return;
+
+      // No stop button visible — check text stability
+      const currentText = await this.getLatestAssistantText();
+
+      if (currentText.length > 0) {
+        if (currentText === lastText) {
+          stableTextChecks++;
+          if (stableTextChecks >= requiredStableChecks) {
+            // Text has been stable for 3 consecutive checks and no stop button -> Done!
+            return;
+          }
+        } else {
+          lastText = currentText;
+          stableTextChecks = 0;
+        }
       } else {
-        consecutiveDoneChecks = 0;
+        // No response visible yet (could be thinking or slow first token)
+        stableTextChecks++;
+        if (stableTextChecks >= 5 && Date.now() - start > 15000) {
+          // If 15s elapsed and nothing generated, return to prevent indefinite hang
+          return;
+        }
       }
+
       await delay(1000);
     }
-    console.warn(`[${this.id}] waitForCompletion: timed out after ${timeoutMs}ms`);
+
+    console.warn(`[${this.id}] waitForCompletion: reached timeout of ${timeoutMs}ms`);
   }
 
   async extractResponse(): Promise<ProviderResponse> {
     if (!this.page) throw new Error(`[${this.id}] No active browser page found.`);
     const t0 = Date.now();
-    let responseText = '';
-    for (const sel of this.selectors.lastMessageSelectors) {
+
+    // Settle delay before final text grab
+    await delay(500);
+
+    let responseText = await this.getLatestAssistantText();
+
+    // Fallback: search all assistant elements in DOM
+    if (!responseText) {
       try {
-        const loc = this.page.locator(sel).last();
-        const visible = await loc.isVisible({ timeout: 2000 }).catch(() => false);
-        if (visible) {
-          responseText = await loc.innerText().catch(() => '');
-          if (responseText.trim().length > 0) break;
-        }
+        responseText = await this.page.evaluate(() => {
+          const els = document.querySelectorAll(
+            '[data-message-author-role="assistant"], article .markdown, .ds-markdown, message-content, .font-claude-message'
+          );
+          if (els.length > 0) {
+            const last = els[els.length - 1];
+            return (last as HTMLElement).innerText || '';
+          }
+          return '';
+        });
       } catch { }
     }
-    if (!responseText) {
-      for (const sel of this.selectors.responseContainerSelectors) {
-        try {
-          const loc = this.page.locator(sel).last();
-          const visible = await loc.isVisible({ timeout: 2000 }).catch(() => false);
-          if (visible) {
-            responseText = await loc.innerText().catch(() => '');
-            if (responseText.trim().length > 0) break;
-          }
-        } catch { }
-      }
-    }
+
     return {
       providerId: this.id,
       rawText: responseText || 'No response extracted from Web AI page.',
