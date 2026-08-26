@@ -86,27 +86,50 @@ export class BrowserManager {
   }
 
   async openSessionForProvider(providerId: string, url: string, headless = false): Promise<any> {
+    const { chromium } = await import('playwright');
+    const profileDir = path.join(os.homedir(), '.web-ai-code-agent', 'profiles', providerId);
+    await fs.mkdir(profileDir, { recursive: true });
+
+    const launchOpts = {
+      headless,
+      viewport: { width: 1280, height: 800 },
+      args: [
+        '--disable-blink-features=AutomationControlled',
+        '--no-sandbox',
+      ],
+    };
+
+    let context: any = null;
+
+    // 1. Try default Playwright Chromium
     try {
-      const { chromium } = await import('playwright');
-      const profileDir = path.join(os.homedir(), '.web-ai-code-agent', 'profiles', providerId);
-      await fs.mkdir(profileDir, { recursive: true });
-
-      const context = await chromium.launchPersistentContext(profileDir, {
-        headless,
-        viewport: { width: 1280, height: 800 },
-        args: [
-          '--disable-blink-features=AutomationControlled',
-          '--no-sandbox',
-        ],
-      });
-
-      const pages = context.pages();
-      const page = pages.length > 0 ? pages[0] : await context.newPage();
-      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
-      return { context, page };
+      context = await chromium.launchPersistentContext(profileDir, launchOpts);
     } catch (err: any) {
-      throw new Error(`Failed to launch browser for ${providerId}: ${err.message}`);
+      // 2. Try installed Google Chrome
+      try {
+        context = await chromium.launchPersistentContext(profileDir, {
+          ...launchOpts,
+          channel: 'chrome',
+        });
+      } catch {
+        // 3. Try installed Microsoft Edge
+        try {
+          context = await chromium.launchPersistentContext(profileDir, {
+            ...launchOpts,
+            channel: 'msedge',
+          });
+        } catch {
+          throw new Error(
+            `Failed to launch browser for ${providerId}. Please run 'npx playwright install chromium' or install Google Chrome/Edge. Details: ${err.message}`,
+          );
+        }
+      }
     }
+
+    const pages = context.pages();
+    const page = pages.length > 0 ? pages[0] : await context.newPage();
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    return { context, page };
   }
 
   async closePage(pageId: string): Promise<void> {
