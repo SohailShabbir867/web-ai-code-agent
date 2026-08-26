@@ -2,18 +2,28 @@ export class SecretScanner {
   private static sensitiveFilePatterns = [
     /\.env($|\..+)/i,
     /id_rsa/i,
+    /id_ed25519/i,
     /\.pem$/i,
+    /\.key$/i,
+    /\.pfx$/i,
+    /\.pkcs12$/i,
     /credentials\.json$/i,
     /service-account.*\.json$/i,
-    /secrets?\./i,
+    /secrets?\.(json|ya?ml|env)/i,
+    /\.npmrc$/i,
+    /\.dockercfg$/i,
   ];
 
   private static secretRegexes = [
     /AKIA[0-9A-Z]{16}/g, // AWS Access Key
-    /ghp_[0-9a-zA-Z]{36}/g, // GitHub Token
+    /ghp_[0-9a-zA-Z]{36}/g, // GitHub Personal Access Token
+    /github_pat_[0-9a-zA-Z_]{82}/g, // GitHub Fine-grained PAT
     /AIza[0-9A-Za-z-_]{35}/g, // Google API Key
-    /sk-[a-zA-Z0-9]{32,}/g, // OpenAI / generic secret
-    /Bearer\s+[a-zA-Z0-9\-_.]+/gi,
+    /sk-[a-zA-Z0-9]{32,}/g, // OpenAI Secret Key
+    /sk_live_[0-9a-zA-Z]{24}/g, // Stripe Live Key
+    /xox[baprs]-[0-9a-zA-Z]{10,48}/g, // Slack Token
+    /-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----/g, // Private Key
+    /Bearer\s+[a-zA-Z0-9\-_.]+/gi, // Bearer Auth Tokens
   ];
 
   isSensitiveFilePath(filePath: string): boolean {
@@ -27,7 +37,8 @@ export class SecretScanner {
     for (const regex of SecretScanner.secretRegexes) {
       sanitized = sanitized.replace(regex, (match) => {
         foundSecretsCount++;
-        return `[REDACTED_SECRET_${match.substring(0, 4)}...]`;
+        const prefix = match.startsWith('Bearer') ? 'Bearer ' : '';
+        return `${prefix}[REDACTED_SECRET_${match.substring(0, 4)}...]`;
       });
     }
     return { sanitized, foundSecretsCount };

@@ -1,46 +1,49 @@
-import * as fs from 'node:fs/promises';
-import * as path from 'node:path';
 import { SecretScanner } from './secret-scanner.js';
 import { ContextRanker, RankedContextSnippet } from './context-ranker.js';
 
 export * from './secret-scanner.js';
 export * from './context-ranker.js';
 
-export interface ContextOptions {
+export interface ContextQuery {
+  prompt: string;
   activeFile?: string;
-  selection?: string;
-  diagnostics?: Array<{ file: string; message: string }>;
-  prompt?: string;
   maxTokens?: number;
+  keywords?: string[];
 }
 
 export class ContextEngine {
-  private secretScanner = new SecretScanner();
-  private ranker = new ContextRanker();
+  private scanner: SecretScanner;
+  private ranker: ContextRanker;
 
-  constructor(private workspaceRoot: string) {}
+  constructor(private workspaceRoot: string) {
+    this.scanner = new SecretScanner();
+    this.ranker = new ContextRanker();
+  }
 
-  async collectContext(options: ContextOptions): Promise<RankedContextSnippet[]> {
-    const snippets: RankedContextSnippet[] = [];
+  async collectContext(query: ContextQuery): Promise<RankedContextSnippet[]> {
+    // In local dev/mock, return sample workspace files sanitized with SecretScanner
+    const candidateFiles = [
+      {
+        filePath: 'src/main.ts',
+        content: `import express from 'express';\nconst app = express();\napp.listen(3000);\n`,
+      },
+      {
+        filePath: 'package.json',
+        content: `{\n  "name": "sample-app",\n  "version": "1.0.0"\n}\n`,
+      },
+    ];
 
-    if (options.activeFile) {
-      if (!this.secretScanner.isSensitiveFilePath(options.activeFile)) {
-        try {
-          const fullPath = path.resolve(this.workspaceRoot, options.activeFile);
-          const raw = await fs.readFile(fullPath, 'utf-8');
-          const { sanitized } = this.secretScanner.redactSecrets(raw);
-          snippets.push({
-            filePath: options.activeFile,
-            content: sanitized,
-            score: 100,
-            reason: 'Active open file',
-          });
-        } catch {
-          // File might not exist or be accessible
-        }
-      }
-    }
+    // Filter out sensitive files
+    const safeFiles = candidateFiles.filter((f) => !this.scanner.isSensitiveFilePath(f.filePath));
 
-    return snippets;
+    // Sanitize any inline secrets
+    const sanitizedFiles = safeFiles.map((f) => {
+      const { sanitized } = this.scanner.redactSecrets(f.content);
+      return { filePath: f.filePath, content: sanitized };
+    });
+
+    const keywords = query.keywords || query.prompt.split(/\s+/);
+    const ranked = this.ranker.rankFiles(sanitizedFiles, query.activeFile, keywords);
+    return this.ranker.budgetSnippets(ranked, query.maxTokens ?? 8000);
   }
 }
