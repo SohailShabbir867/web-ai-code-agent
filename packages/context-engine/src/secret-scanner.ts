@@ -15,13 +15,13 @@ export class SecretScanner {
   ];
 
   private static secretRegexes = [
-    /AKIA[0-9A-Z]{16}/g, // AWS Access Key
-    /ghp_[0-9a-zA-Z]{36}/g, // GitHub Personal Access Token
-    /github_pat_[0-9a-zA-Z_]{82}/g, // GitHub Fine-grained PAT
-    /AIza[0-9A-Za-z-_]{35}/g, // Google API Key
+    /AKIA[0-9A-Z]{16,}/g, // AWS Access Key (16+ so the whole contiguous credential is redacted, not just the first 16 chars)
+    /ghp_[0-9a-zA-Z]{36,}/g, // GitHub Personal Access Token
+    /github_pat_[0-9a-zA-Z_]{82,}/g, // GitHub Fine-grained PAT
+    /AIza[0-9A-Za-z-_]{35,}/g, // Google API Key
     /sk-[a-zA-Z0-9]{32,}/g, // OpenAI Secret Key
-    /sk_live_[0-9a-zA-Z]{24}/g, // Stripe Live Key
-    /xox[baprs]-[0-9a-zA-Z]{10,48}/g, // Slack Token
+    /sk_live_[0-9a-zA-Z]{24,}/g, // Stripe Live Key
+    /xox[baprs]-[0-9a-zA-Z-]{10,}/g, // Slack Token
     /-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----/g, // Private Key
     /Bearer\s+[a-zA-Z0-9\-_.]+/gi, // Bearer Auth Tokens
   ];
@@ -37,8 +37,12 @@ export class SecretScanner {
     for (const regex of SecretScanner.secretRegexes) {
       sanitized = sanitized.replace(regex, (match) => {
         foundSecretsCount++;
-        const prefix = match.startsWith('Bearer') ? 'Bearer ' : '';
-        return `${prefix}[REDACTED_SECRET_${match.substring(0, 4)}...]`;
+        // Bearer tokens include the "Bearer " keyword in the match itself; strip it before
+        // building the preview so the keyword isn't duplicated (was: "Bearer [REDACTED_SECRET_Bear...]").
+        const isBearer = /^Bearer\s+/i.test(match);
+        const tokenPart = isBearer ? match.replace(/^Bearer\s+/i, '') : match;
+        const prefix = isBearer ? 'Bearer ' : '';
+        return `${prefix}[REDACTED_SECRET_${tokenPart.substring(0, 4)}...]`;
       });
     }
     return { sanitized, foundSecretsCount };

@@ -44,3 +44,21 @@ export const defaultAppConfig: AppConfig = {
     'mock-provider': { enabled: true, priority: 99 },
   },
 };
+
+export function mergeAppConfig(base: AppConfig, override?: Partial<AppConfig>): AppConfig {
+  if (!override) return base;
+  return {
+    agent: {
+      ...base.agent,
+      ...(override.agent || {}),
+    },
+    security: {
+      ...base.security,
+      ...(override.security || {}),
+    },
+    providers: {
+      ...base.providers,
+      ...(override.providers || {}),
+    },
+  };
+}
