@@ -1,7 +1,7 @@
 import type { TaskStatus } from './models.js';
 
 /**
- * Valid directed state transitions for the 15-State Task Lifecycle
+ * Valid directed state transitions for the 16-State Task Lifecycle
  */
 export const VALID_TASK_STATE_TRANSITIONS: Record<TaskStatus, readonly TaskStatus[]> = {
   CREATED: ['ANALYZING', 'CANCELLED', 'FAILED'],

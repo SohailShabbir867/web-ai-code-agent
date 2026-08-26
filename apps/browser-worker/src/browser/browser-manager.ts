@@ -37,6 +37,12 @@ export class BrowserManager {
     return { pageId };
   }
 
+  async closePage(pageId: string): Promise<void> {
+    if (this.activePagesCount > 0) {
+      this.activePagesCount--;
+    }
+  }
+
   async close(): Promise<void> {
     this.isInitialized = false;
     this.activePagesCount = 0;

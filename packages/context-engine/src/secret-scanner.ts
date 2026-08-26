@@ -35,6 +35,9 @@ export class SecretScanner {
     let sanitized = text;
     let foundSecretsCount = 0;
     for (const regex of SecretScanner.secretRegexes) {
+      // Reset lastIndex — static /g regexes retain state between calls,
+      // causing intermittent missed matches on repeated invocations.
+      regex.lastIndex = 0;
       sanitized = sanitized.replace(regex, (match) => {
         foundSecretsCount++;
         // Bearer tokens include the "Bearer " keyword in the match itself; strip it before

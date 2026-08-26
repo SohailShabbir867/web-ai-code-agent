@@ -2,7 +2,7 @@ import type { AgentTask, ActionPayload, ActionResult, VerificationResult, TaskSt
 
 /**
  * Complete strongly-typed event map representing all domain events in the system,
- * including 15-state lifecycle transitions, IPC actions, streaming tokens, approvals, and audits.
+ * including 16-state lifecycle transitions, IPC actions, streaming tokens, approvals, and audits.
  */
 export type AgentEventMap = {
   // Task Lifecycle Events

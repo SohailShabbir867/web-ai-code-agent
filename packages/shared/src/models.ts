@@ -11,7 +11,7 @@ export type TaskType =
   | 'custom';
 
 /**
- * 15-State Task Lifecycle State Machine
+ * 16-State Task Lifecycle State Machine
  */
 export type TaskStatus =
   | 'CREATED'

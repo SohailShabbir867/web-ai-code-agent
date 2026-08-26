@@ -19,9 +19,9 @@ export class TerminalTools {
       trimmed.includes('format ') ||
       trimmed.includes('drop database') ||
       trimmed.includes('mkfs') ||
-      trimmed.includes('curl ') && trimmed.includes('| bash') ||
-      trimmed.includes('wget ') && trimmed.includes('| bash') ||
-      trimmed.includes('iex') && trimmed.includes('downloadstring')
+      (trimmed.includes('curl ') && trimmed.includes('| bash')) ||
+      (trimmed.includes('wget ') && trimmed.includes('| bash')) ||
+      (trimmed.includes('iex') && trimmed.includes('downloadstring'))
     ) {
       return 'critical';
     }

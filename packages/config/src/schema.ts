@@ -47,6 +47,18 @@ export const defaultAppConfig: AppConfig = {
 
 export function mergeAppConfig(base: AppConfig, override?: Partial<AppConfig>): AppConfig {
   if (!override) return base;
+
+  // Deep-merge providers: merge individual provider fields instead of
+  // replacing the entire object so partial overrides preserve existing keys.
+  const mergedProviders = { ...base.providers };
+  if (override.providers) {
+    for (const [key, val] of Object.entries(override.providers)) {
+      mergedProviders[key] = mergedProviders[key]
+        ? { ...mergedProviders[key], ...val }
+        : val;
+    }
+  }
+
   return {
     agent: {
       ...base.agent,
@@ -56,9 +68,6 @@ export function mergeAppConfig(base: AppConfig, override?: Partial<AppConfig>): 
       ...base.security,
       ...(override.security || {}),
     },
-    providers: {
-      ...base.providers,
-      ...(override.providers || {}),
-    },
+    providers: mergedProviders,
   };
 }

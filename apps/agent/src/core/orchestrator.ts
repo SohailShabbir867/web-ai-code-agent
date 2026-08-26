@@ -207,6 +207,24 @@ Instructions for Self-Correction:
     }
 
     for (const cmd of commands) {
+      // Validate each verification command through the safety engine
+      // to prevent AI-injected commands from bypassing security policy.
+      const riskLevel = this.actionEngine.terminalTools.classifyRisk(cmd);
+      const verifyAction: ActionPayload = {
+        id: `verify_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        type: 'terminal.run',
+        command: cmd,
+        risk: riskLevel,
+        description: `Verification command: ${cmd}`,
+      };
+      const validation = this.safetyEngine.validateAction(verifyAction);
+      if (!validation.allowed) {
+        return {
+          passed: false,
+          summary: `Verification command "${cmd}" blocked by security policy: ${validation.reason}`,
+        };
+      }
+
       const res = await this.actionEngine.terminalTools.runCommand(cmd, 30000);
       if (res.exitCode !== 0) {
         return {

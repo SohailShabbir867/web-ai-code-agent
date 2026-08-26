@@ -345,18 +345,59 @@ export function repairJSON(raw: string): string {
     startIdx = firstBracket;
   }
 
-  const lastBrace = cleaned.lastIndexOf('}');
-  const lastBracket = cleaned.lastIndexOf(']');
-  const endIdx = Math.max(lastBrace, lastBracket);
+  if (startIdx !== -1) {
+    // Match closing delimiter to the opening character to avoid picking a
+    // stray bracket/brace from trailing conversational text.
+    const openChar = cleaned[startIdx];
+    const closeChar = openChar === '{' ? '}' : ']';
+    const endIdx = cleaned.lastIndexOf(closeChar);
 
-  if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
-    cleaned = cleaned.substring(startIdx, endIdx + 1);
+    if (endIdx > startIdx) {
+      cleaned = cleaned.substring(startIdx, endIdx + 1);
+    }
   }
 
-  // Remove trailing commas before closing braces/brackets
-  cleaned = cleaned.replace(/,\s*([\]}])/g, '$1');
+  // Remove trailing commas before closing braces/brackets.
+  // Use a simple state machine to skip characters inside JSON string literals
+  // so we don't corrupt values like  "message": "Wait, }".
+  let result = '';
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < cleaned.length; i++) {
+    const ch = cleaned[i];
 
-  return cleaned;
+    if (escaped) {
+      result += ch;
+      escaped = false;
+      continue;
+    }
+
+    if (ch === '\\' && inString) {
+      result += ch;
+      escaped = true;
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = !inString;
+      result += ch;
+      continue;
+    }
+
+    if (!inString && ch === ',') {
+      // Look ahead past any whitespace for a closing ] or }
+      let j = i + 1;
+      while (j < cleaned.length && /\s/.test(cleaned[j])) j++;
+      if (j < cleaned.length && (cleaned[j] === '}' || cleaned[j] === ']')) {
+        // Skip the trailing comma (and the whitespace after it will be kept naturally)
+        continue;
+      }
+    }
+
+    result += ch;
+  }
+
+  return result;
 }
 
 /**

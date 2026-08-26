@@ -28,6 +28,8 @@ export class LocalStorageDatabase {
     tasks: [],
     auditLogs: [],
   };
+  private saveQueue: Promise<void> = Promise.resolve();
+  private saveCounter = 0;
 
   constructor(workspaceRoot: string) {
     this.dbPath = path.resolve(workspaceRoot, '.web-ai-agent-db.json');
@@ -42,24 +44,38 @@ export class LocalStorageDatabase {
         tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
         auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
       };
-    } catch {
-      await this.save();
+    } catch (err: any) {
+      // Only initialize a fresh database when the file doesn't exist yet.
+      // Any other error (corrupted JSON, permission denied, etc.) is re-thrown
+      // to prevent silently overwriting the user's data.
+      if (err?.code === 'ENOENT') {
+        await this.save();
+      } else {
+        throw err;
+      }
     }
   }
 
   private async save(): Promise<void> {
-    const dir = path.dirname(this.dbPath);
-    await fs.mkdir(dir, { recursive: true });
+    // Chain saves sequentially through a promise queue so concurrent callers
+    // never race on the same temp file or interleave writes.
+    this.saveQueue = this.saveQueue.then(async () => {
+      const dir = path.dirname(this.dbPath);
+      await fs.mkdir(dir, { recursive: true });
 
-    // Atomic write
-    const tempFile = `${this.dbPath}.${Date.now()}.tmp`;
-    try {
-      await fs.writeFile(tempFile, JSON.stringify(this.data, null, 2), 'utf-8');
-      await fs.rename(tempFile, this.dbPath);
-    } catch (err) {
-      await fs.rm(tempFile, { force: true }).catch(() => {});
-      throw err;
-    }
+      // Use a monotonic counter + random suffix to guarantee unique temp filenames
+      const uniqueId = `${Date.now()}_${++this.saveCounter}_${Math.random().toString(36).substring(2, 6)}`;
+      const tempFile = `${this.dbPath}.${uniqueId}.tmp`;
+      try {
+        await fs.writeFile(tempFile, JSON.stringify(this.data, null, 2), 'utf-8');
+        await fs.rename(tempFile, this.dbPath);
+      } catch (err) {
+        await fs.rm(tempFile, { force: true }).catch(() => {});
+        throw err;
+      }
+    });
+
+    return this.saveQueue;
   }
 
   // Session Operations
