@@ -7,25 +7,10 @@ import type { TaskType, ActionPayload, ActionResult, TaskStatus, ActionRiskLevel
  * Defines the versioned JSON IPC wire format used for:
  *   1. Extension  <-> Agent Brain     (apps/extension <-> apps/agent)
  *   2. Agent Brain <-> Browser Worker (apps/agent <-> apps/browser-worker)
- *
- * Design goals:
- *   - Every message on the wire is versioned so older/newer peers can detect
- *     and reject incompatible payloads instead of silently misparsing them.
- *   - The message `type` discriminates the exact `payload` shape at the type
- *     level (discriminated union), so consumers get full narrowing instead
- *     of `unknown`/`any` after a switch on `type`.
- *   - All data crossing this boundary is UNTRUSTED (per AI_INSTRUCTIONS.md
- *     Golden Rule #3). This module therefore ships runtime validators
- *     (`isProtocolMessage`, `parseProtocolMessage`) in addition to compile
- *     time types, so IPC boundaries and AI-produced JSON never reach
- *     downstream code unchecked.
  * ============================================================================
  */
 
-/** Current wire protocol version. Bump on any breaking payload change. */
 export const PROTOCOL_VERSION = 1;
-
-/** Oldest protocol version this build can still deserialize (for graceful migration). */
 export const MIN_SUPPORTED_PROTOCOL_VERSION = 1;
 
 export type MessageType =
@@ -43,11 +28,6 @@ export type MessageType =
   | 'worker.health'
   | 'error';
 
-/**
- * Base envelope shared by every message on the wire.
- * `T` is the payload shape; concrete messages use `ProtocolMessageOf<Type>`
- * below to get full discrimination on `type`.
- */
 export interface ProtocolMessage<T = unknown> {
   version: number;
   type: MessageType;
@@ -55,10 +35,6 @@ export interface ProtocolMessage<T = unknown> {
   timestamp: string;
   payload: T;
 }
-
-// ----------------------------------------------------------------------------
-// Payload Definitions
-// ----------------------------------------------------------------------------
 
 export interface TaskCreatePayload {
   taskType: TaskType;
@@ -174,11 +150,6 @@ export interface ErrorPayload {
   details?: Record<string, unknown>;
 }
 
-/**
- * Maps each `MessageType` to its exact payload shape.
- * Adding a new message type without updating this map is a compile error
- * anywhere `ProtocolMessageOf<T>` is used, which keeps the union exhaustive.
- */
 export interface ProtocolPayloadMap {
   'task.create': TaskCreatePayload;
   'task.cancel': TaskCancelPayload;
@@ -195,23 +166,13 @@ export interface ProtocolPayloadMap {
   error: ErrorPayload;
 }
 
-/** A fully-discriminated protocol message for a specific `MessageType`. */
 export type ProtocolMessageOf<K extends MessageType> = ProtocolMessage<ProtocolPayloadMap[K]> & { type: K };
-
-/** Union of every concrete, discriminated protocol message. Switch on `.type` to narrow `.payload`. */
 export type AnyProtocolMessage = { [K in MessageType]: ProtocolMessageOf<K> }[MessageType];
-
-// ----------------------------------------------------------------------------
-// Construction
-// ----------------------------------------------------------------------------
 
 function generateRequestId(): string {
   return `req_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 }
 
-/**
- * Builds a versioned, timestamped, discriminated protocol message.
- */
 export function createProtocolMessage<K extends MessageType>(
   type: K,
   payload: ProtocolPayloadMap[K],
@@ -225,10 +186,6 @@ export function createProtocolMessage<K extends MessageType>(
     payload,
   } as ProtocolMessageOf<K>;
 }
-
-// ----------------------------------------------------------------------------
-// Runtime Validation (untrusted-boundary guards)
-// ----------------------------------------------------------------------------
 
 const VALID_MESSAGE_TYPES: ReadonlySet<MessageType> = new Set<MessageType>([
   'task.create',
@@ -250,11 +207,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/**
- * Structural check that a value has the shape of a `ProtocolMessage` envelope,
- * WITHOUT validating the payload's internal shape. Use `parseProtocolMessage`
- * when you need the payload validated and narrowed too.
- */
 export function isProtocolMessage(value: unknown): value is ProtocolMessage<unknown> {
   if (!isPlainObject(value)) return false;
   const { version, type, requestId, timestamp, payload } = value;
@@ -286,7 +238,6 @@ export interface ProtocolParseFailure {
 
 export type ProtocolParseResult = ProtocolParseSuccess | ProtocolParseFailure;
 
-/** Minimal required keys per payload type, used for cheap structural validation. */
 const REQUIRED_PAYLOAD_KEYS: Record<MessageType, string[]> = {
   'task.create': ['taskType', 'prompt', 'workspacePath'],
   'task.cancel': ['taskId'],
@@ -308,12 +259,6 @@ function hasRequiredKeys(payload: unknown, keys: string[]): payload is Record<st
   return keys.every((key) => key in payload);
 }
 
-/**
- * Parses and validates an arbitrary value (already-parsed JSON, e.g. from
- * `JSON.parse` or an IPC transport) into a fully-typed `AnyProtocolMessage`.
- * Never throws — returns a discriminated result so callers can handle
- * malformed/hostile input from the wire without try/catch control flow.
- */
 export function parseProtocolMessage(value: unknown): ProtocolParseResult {
   if (!isPlainObject(value)) {
     return { ok: false, code: 'INVALID_ENVELOPE', reason: 'Message is not a JSON object.' };
@@ -352,11 +297,6 @@ export function parseProtocolMessage(value: unknown): ProtocolParseResult {
   return { ok: true, message: value as AnyProtocolMessage };
 }
 
-/**
- * Convenience wrapper: parses a raw JSON string off the wire directly into
- * a validated protocol message. Isolates `JSON.parse` failures from
- * structural validation failures via distinct error codes.
- */
 export function parseProtocolMessageJSON(raw: string): ProtocolParseResult {
   let value: unknown;
   try {
@@ -367,36 +307,17 @@ export function parseProtocolMessageJSON(raw: string): ProtocolParseResult {
   return parseProtocolMessage(value);
 }
 
-/** Serializes a protocol message to a JSON string ready for the wire. */
 export function serializeProtocolMessage(message: AnyProtocolMessage): string {
   return JSON.stringify(message);
 }
 
-// ----------------------------------------------------------------------------
-// Type Guards per Message Type (for exhaustive `switch (msg.type)` narrowing)
-// ----------------------------------------------------------------------------
-
 export function isMessageOfType<K extends MessageType>(
   message: AnyProtocolMessage,
   type: K
-): message is ProtocolMessageOf<K> {
+): message is Extract<AnyProtocolMessage, { type: K }> {
   return message.type === type;
 }
 
-// ----------------------------------------------------------------------------
-// Markdown Fence Extraction Helper
-// ----------------------------------------------------------------------------
-// Web AI responses often wrap JSON action payloads in conversational markdown
-// (see AI_INSTRUCTIONS.md, Scenario B). This helper extracts the first fenced
-// ```json (or plain ```) code block from raw model text so it can be handed
-// to `parseProtocolMessageJSON` or the orchestrator's action-payload parser.
-
-/**
- * Extracts the contents of the first fenced code block (```json ... ``` or
- * plain ``` ... ```) from a raw string. Returns `null` if no fence is found,
- * in which case callers should fall back to treating the entire trimmed
- * string as a JSON candidate.
- */
 export function extractFencedCodeBlock(rawText: string, language?: string): string | null {
   const languagePattern = language ? language : '(?:json)?';
   const fenceRegex = new RegExp('```' + languagePattern + '\\s*([\\s\\S]*?)```', 'i');
@@ -404,13 +325,6 @@ export function extractFencedCodeBlock(rawText: string, language?: string): stri
   return match ? match[1].trim() : null;
 }
 
-/**
- * Best-effort extraction of a JSON candidate string from raw AI model output:
- * 1. Prefer a ```json fenced block.
- * 2. Fall back to any fenced block.
- * 3. Fall back to the trimmed raw text itself.
- * Does not parse or validate — pair with `JSON.parse` / `parseProtocolMessage`.
- */
 export function extractJSONCandidate(rawText: string): string {
   const jsonFence = extractFencedCodeBlock(rawText, 'json');
   if (jsonFence) return jsonFence;
