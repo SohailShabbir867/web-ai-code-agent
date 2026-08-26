@@ -47,11 +47,14 @@ export class ActionEngine {
           output = await this.gitTools.status();
           break;
         case 'git.diff':
-          output = await this.gitTools.diff();
+          output = await this.gitTools.diff(action.path);
+          break;
+        case 'git.checkpoint':
+          output = await this.gitTools.createCheckpoint(action.description || 'auto-checkpoint');
           break;
         case 'git.rollback':
           await this.gitTools.rollback();
-          output = 'Rolled back local changes';
+          output = 'Rolled back local workspace changes';
           break;
         default:
           throw new Error(`Unknown action type: ${(action as any).type}`);

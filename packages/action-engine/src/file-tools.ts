@@ -4,13 +4,23 @@ import * as path from 'node:path';
 export class FileTools {
   constructor(private workspaceRoot: string) {}
 
-  private resolveSafePath(filePath: string): string {
+  resolveSafePath(filePath: string): string {
     const resolved = path.resolve(this.workspaceRoot, filePath);
     const relative = path.relative(this.workspaceRoot, resolved);
     if (relative.startsWith('..') || path.isAbsolute(relative)) {
       throw new Error(`Security Exception: Path "${filePath}" escapes workspace boundary.`);
     }
     return resolved;
+  }
+
+  async fileExists(filePath: string): Promise<boolean> {
+    try {
+      const fullPath = this.resolveSafePath(filePath);
+      await fs.access(fullPath);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async readFile(filePath: string): Promise<string> {
@@ -20,8 +30,18 @@ export class FileTools {
 
   async writeFile(filePath: string, content: string): Promise<void> {
     const fullPath = this.resolveSafePath(filePath);
-    await fs.mkdir(path.dirname(fullPath), { recursive: true });
-    await fs.writeFile(fullPath, content, 'utf-8');
+    const dir = path.dirname(fullPath);
+    await fs.mkdir(dir, { recursive: true });
+
+    // Atomic write via temporary file
+    const tempFile = `${fullPath}.${Date.now()}.tmp`;
+    try {
+      await fs.writeFile(tempFile, content, 'utf-8');
+      await fs.rename(tempFile, fullPath);
+    } catch (err) {
+      await fs.rm(tempFile, { force: true }).catch(() => {});
+      throw err;
+    }
   }
 
   async deleteFile(filePath: string): Promise<void> {
@@ -31,14 +51,50 @@ export class FileTools {
 
   async applyPatch(filePath: string, patchContent: string): Promise<void> {
     const fullPath = this.resolveSafePath(filePath);
-    // Simple line replacement or full replacement if patch is complete content
-    if (!patchContent.startsWith('---') && !patchContent.startsWith('@@')) {
+
+    // If it's a raw file replacement (not a unified diff)
+    if (!patchContent.includes('@@') && !patchContent.startsWith('---')) {
       await this.writeFile(filePath, patchContent);
       return;
     }
-    const current = await this.readFile(filePath);
-    // Apply patch logic
-    const lines = current.split('\n');
-    await fs.writeFile(fullPath, lines.join('\n'), 'utf-8');
+
+    const currentContent = (await this.fileExists(filePath)) ? await this.readFile(filePath) : '';
+    const patchedContent = this.applyUnifiedDiff(currentContent, patchContent);
+    await this.writeFile(filePath, patchedContent);
+  }
+
+  private applyUnifiedDiff(original: string, diff: string): string {
+    const originalLines = original ? original.split('\n') : [];
+    const diffLines = diff.split('\n');
+    const resultLines: string[] = [];
+
+    let origIdx = 0;
+
+    for (let i = 0; i < diffLines.length; i++) {
+      const line = diffLines[i];
+      if (line.startsWith('---') || line.startsWith('+++')) {
+        continue;
+      }
+      if (line.startsWith('@@')) {
+        continue;
+      }
+      if (line.startsWith('+')) {
+        resultLines.push(line.substring(1));
+      } else if (line.startsWith('-')) {
+        origIdx++;
+      } else if (line.startsWith(' ') || line === '') {
+        const text = line.startsWith(' ') ? line.substring(1) : line;
+        resultLines.push(text);
+        origIdx++;
+      }
+    }
+
+    // Append any remaining original lines if not covered by hunks
+    while (origIdx < originalLines.length) {
+      resultLines.push(originalLines[origIdx]);
+      origIdx++;
+    }
+
+    return resultLines.join('\n');
   }
 }
