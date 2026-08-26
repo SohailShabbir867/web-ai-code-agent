@@ -4,6 +4,12 @@
 
 ---
 
+## 🤖 AI Agents & Vibe Coding Playbook
+
+Working on this repository with AI coding assistants? Read the [**AI_INSTRUCTIONS.md**](./AI_INSTRUCTIONS.md) playbook for architectural rules, vibe-coding best practices, bug fixing protocols, and phase-by-phase roadmaps.
+
+---
+
 ## 📖 Overview
 
 **Web AI Code Agent** is a modular, provider-independent coding partner built inside VS Code. Rather than locking developers into proprietary cloud APIs or direct API keys, it enables developers to harness browser-based reasoning backends (ChatGPT Web, DeepSeek Web, Gemini Web, Claude Web, or Mock Provider) while keeping code context, safety policies, diff approvals, terminal executions, and audit storage strictly on the developer's local machine.
@@ -81,6 +87,7 @@ web-ai-code-agent/
 ├── tests/
 │   ├── e2e/                # Playwright end-to-end smoke tests
 │   └── fixtures/           # Sanitized provider DOM fixtures
+├── AI_INSTRUCTIONS.md      # AI Agent vibe coding instructions and roadmap
 └── scripts/                # Verification and clean tree checks
 ```
 
