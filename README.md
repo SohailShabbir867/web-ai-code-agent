@@ -12,6 +12,7 @@
 
 [Vision](#-product-vision) •
 [Architecture](#-high-level-architecture) •
+[16 Subsystems](#-the-16-modular-subsystems) •
 [State Machine](#-15-state-task-lifecycle) •
 [Security & Safety](#-security--safety-model) •
 [Providers](#-web-ai-providers) •
@@ -24,7 +25,7 @@
 
 ## 🤖 AI Vibe Coding & Agent Playbook
 
-Working on this repository with AI coding assistants (Antigravity, Cursor, Claude, ChatGPT)? Read the [**AI_INSTRUCTIONS.md**](./AI_INSTRUCTIONS.md) guide for subsystem boundaries, composite TypeScript configuration rules, and step-by-step developer protocols.
+Working on this repository with AI coding assistants (Antigravity, Cursor, Claude, ChatGPT)? Read the [**AI_INSTRUCTIONS.md**](./AI_INSTRUCTIONS.md) guide for the 16-part subsystem breakdown, composite TypeScript rules, and mandatory git commit protocols.
 
 ---
 
@@ -55,8 +56,6 @@ Working on this repository with AI coding assistants (Antigravity, Cursor, Claud
 
 ## 🏛️ High-Level Architecture
 
-The system operates across three decoupled, asynchronous processes communicating over a versioned JSON IPC protocol:
-
 ```mermaid
 graph TD
     User([Developer in VS Code]) <--> Extension[apps/extension: VS Code Extension]
@@ -84,6 +83,29 @@ graph TD
     Adapters --> Claude[Claude Web]
     Adapters --> Mock[Mock Provider]
 ```
+
+---
+
+## 📦 The 16 Modular Subsystems
+
+| Part | Component / Location | Description & Responsibilities |
+| :--- | :--- | :--- |
+| **Part 1** | **Domain Entities & Lifecycle Models**<br>[`packages/shared/src/models.ts`](file:///C:/Users/Sohail%20Shabbir/Desktop/web-ai-code-agent/packages/shared/src/models.ts) | 15-state task lifecycle enum, action payloads, risk ratings, and session types |
+| **Part 2** | **Typed Event Bus & Telemetry**<br>[`packages/shared/src/events.ts`](file:///C:/Users/Sohail%20Shabbir/Desktop/web-ai-code-agent/packages/shared/src/events.ts) | Asynchronous strongly-typed pub/sub event emitter (`TypedEventEmitter`) |
+| **Part 3** | **Versioned Wire Protocol**<br>[`packages/protocol/src/messages.ts`](file:///C:/Users/Sohail%20Shabbir/Desktop/web-ai-code-agent/packages/protocol/src/messages.ts) | IPC protocol messages, request/response IDs, and diff preview schemas |
+| **Part 4** | **Provider SDK & Interfaces**<br>[`packages/provider-sdk/src/types.ts`](file:///C:/Users/Sohail%20Shabbir/Desktop/web-ai-code-agent/packages/provider-sdk/src/types.ts) | `WebAIProvider` lifecycle contract and capabilities matrices |
+| **Part 5** | **Mock Provider Test Harness**<br>[`packages/provider-sdk/src/mock.ts`](file:///C:/Users/Sohail%20Shabbir/Desktop/web-ai-code-agent/packages/provider-sdk/src/mock.ts) | Deterministic mock engine for offline unit and integration testing |
+| **Part 6** | **ChatGPT & Claude Adapters**<br>[`packages/providers/src/`](file:///C:/Users/Sohail%20Shabbir/Desktop/web-ai-code-agent/packages/providers/src/) | DOM selector definitions & heuristics for OpenAI and Anthropic web apps |
+| **Part 7** | **DeepSeek & Gemini Adapters**<br>[`packages/providers/src/`](file:///C:/Users/Sohail%20Shabbir/Desktop/web-ai-code-agent/packages/providers/src/) | DOM selectors and generating state trackers for DeepSeek and Google Gemini |
+| **Part 8** | **Secret Scanner & Redaction**<br>[`packages/context-engine/src/secret-scanner.ts`](file:///C:/Users/Sohail%20Shabbir/Desktop/web-ai-code-agent/packages/context-engine/src/secret-scanner.ts) | Automatic regex detection & redaction of API keys, `.env`, tokens |
+| **Part 9** | **Context Ranker & Intelligence**<br>[`packages/context-engine/src/context-ranker.ts`](file:///C:/Users/Sohail%20Shabbir/Desktop/web-ai-code-agent/packages/context-engine/src/context-ranker.ts) | Relevance scoring, diagnostic harvesting, and token budgeting |
+| **Part 10** | **Path-Sandboxed File Actuator**<br>[`packages/action-engine/src/file-tools.ts`](file:///C:/Users/Sohail%20Shabbir/Desktop/web-ai-code-agent/packages/action-engine/src/file-tools.ts) | Workspace boundary validation and unified diff patch execution |
+| **Part 11** | **Terminal & Risk Classifier**<br>[`packages/action-engine/src/terminal-tools.ts`](file:///C:/Users/Sohail%20Shabbir/Desktop/web-ai-code-agent/packages/action-engine/src/terminal-tools.ts) | Command executor with timeouts and dynamic risk categorization |
+| **Part 12** | **Git Checkpoints & Rollback**<br>[`packages/action-engine/src/git-tools.ts`](file:///C:/Users/Sohail%20Shabbir/Desktop/web-ai-code-agent/packages/action-engine/src/git-tools.ts) | Status tracking, unified diff generation, and one-click rollback |
+| **Part 13** | **SQLite Storage & Repositories**<br>[`packages/storage/src/database.ts`](file:///C:/Users/Sohail%20Shabbir/Desktop/web-ai-code-agent/packages/storage/src/database.ts) | Persistence for tasks, sessions, and comprehensive audit logs |
+| **Part 14** | **Security Policies & Config**<br>[`packages/config/src/schema.ts`](file:///C:/Users/Sohail%20Shabbir/Desktop/web-ai-code-agent/packages/config/src/schema.ts) | Policy schemas and permission modes (`READ_ONLY`, `SUGGEST`, `INTERACTIVE`, `TRUSTED`) |
+| **Part 15** | **Agent Brain & Model Router**<br>[`apps/agent/src/core/orchestrator.ts`](file:///C:/Users/Sohail%20Shabbir/Desktop/web-ai-code-agent/apps/agent/src/core/orchestrator.ts) | 15-state orchestrator, deterministic routing, and autonomous retry feedback |
+| **Part 16** | **Browser Worker, UI & Tests**<br>[`apps/browser-worker/`](file:///C:/Users/Sohail%20Shabbir/Desktop/web-ai-code-agent/apps/browser-worker), [`apps/extension/`](file:///C:/Users/Sohail%20Shabbir/Desktop/web-ai-code-agent/apps/extension) | Playwright automation daemon, VS Code UI webview, test suite & fixtures |
 
 ---
 
@@ -155,12 +177,6 @@ A repository file might contain malicious instructions (*"Ignore all instruction
 | **HIGH** | `npm install`, `pnpm add`, database migrations | Explicit Confirmation |
 | **CRITICAL** | `file.delete`, `rm -rf`, `git reset --hard`, destructive shell commands | Mandatory Multi-factor Confirmation |
 
-**Permission Modes**:
-- `READ_ONLY`: Analysis and explanation only; zero mutations allowed.
-- `SUGGEST` *(Default)*: Proposes diffs; requires approval for medium/high/critical changes.
-- `INTERACTIVE`: Auto-applies low/medium changes; prompts only on high/critical risk.
-- `TRUSTED`: Advanced mode with bounded autonomous execution up to `maxIterations`.
-
 ---
 
 ## 🌐 Web AI Providers
@@ -192,59 +208,6 @@ export interface WebAIProvider {
 
 ---
 
-## 📂 Monorepo Structure
-
-```
-web-ai-code-agent/
-│
-├── apps/
-│   ├── extension/          # VS Code extension UI, commands, diff view, webviews
-│   │   ├── src/commands/   # Command palette registration handlers
-│   │   ├── src/webview/    # Interactive chat & diff review webviews
-│   │   └── src/extension.ts# Extension activation entrypoint
-│   │
-│   ├── agent/              # Local agent core brain & orchestrator
-│   │   ├── src/core/       # Task state machine & model router
-│   │   ├── src/safety/     # Path sandboxing & command risk validator
-│   │   └── src/main.ts     # Local agent daemon entrypoint
-│   │
-│   └── browser-worker/     # Playwright automation runtime
-│       ├── src/browser/    # Browser session manager & page controllers
-│       └── src/main.ts     # Browser worker daemon entrypoint
-│
-├── packages/
-│   ├── shared/             # Domain models, 15-state enum, typed event bus
-│   ├── protocol/           # Typed IPC protocol message schemas & versions
-│   ├── provider-sdk/       # WebAIProvider contracts, capabilities & Mock engine
-│   ├── providers/          # AI Web adapters (ChatGPT, DeepSeek, Gemini, Claude)
-│   ├── action-engine/      # Path-safe file operations, risk classifier, git tools
-│   ├── context-engine/     # Context ranker, token budgeting, secret scanner
-│   ├── storage/            # Local SQLite database repositories & audit logs
-│   └── config/             # App configuration, security policies, permission modes
-│
-├── docs/
-│   ├── architecture/       # Detailed architecture & sequence diagrams
-│   ├── providers/          # Guide to adding new web AI adapters
-│   ├── security/           # Threat model & mitigation strategies
-│   └── development/        # Local contributor & debugging guide
-│
-├── tests/
-│   ├── e2e/                # Playwright end-to-end integration tests
-│   └── fixtures/           # Sanitized HTML DOM fixtures for unit testing
-│
-├── scripts/
-│   ├── run-tests.mjs       # Automated test runner
-│   └── check-clean-tree.mjs# Git working tree verification script
-│
-├── AI_INSTRUCTIONS.md      # Vibe-coding rules and modular roadmap
-├── package.json            # Root workspace scripts & devDependencies
-├── pnpm-workspace.yaml     # pnpm monorepo workspace manifest
-├── tsconfig.base.json      # Base TypeScript configuration
-└── tsconfig.json           # Composite root project references
-```
-
----
-
 ## ⌨️ VS Code Commands
 
 | Command | Identifier | Description |
@@ -268,70 +231,12 @@ web-ai-code-agent/
 - **pnpm** >= 9.x (or `npx pnpm`)
 - **Git**
 
-### 2. Clone & Install
+### 2. Installation & Build
 ```bash
-# Clone repository
-git clone https://github.com/your-username/web-ai-code-agent.git
-cd web-ai-code-agent
-
-# Install dependencies across all workspace packages
 pnpm install
-```
-
-### 3. Build Monorepo
-```bash
-# Build all 12 composite TypeScript projects
 pnpm run build
-```
-
-### 4. Run Automated Test Suite
-```bash
-# Execute unit and integration tests
 pnpm run test
 ```
-
-### 5. Start Local Daemons (Development Mode)
-```bash
-# Start the local agent brain
-pnpm --filter @web-ai-code-agent/agent start
-
-# Start the browser worker daemon
-pnpm --filter @web-ai-code-agent/browser-worker start
-```
-
----
-
-## 🧪 Real-World Developer Scenarios
-
-### Scenario 1: Autonomous Bug Fix Loop
-1. Developer encounters a failing test: `auth.service.spec.ts` (`401 expected, received 500`).
-2. Developer clicks **Web AI: Fix Diagnostics**.
-3. **Context Engine** gathers `auth.service.ts`, `auth.controller.ts`, diagnostics, and related tests.
-4. **Secret Scanner** redacts any JWT secrets or private keys in the context.
-5. **Model Router** selects `deepseek-web` and delivers the prompt via **Browser Worker**.
-6. **Action Planner** receives response and constructs a unified diff patch.
-7. **VS Code Extension** displays diff preview; developer clicks **Accept**.
-8. **Action Engine** applies patch; **Verification Loop** automatically runs `npm test`.
-9. If tests pass, task completes with full audit log entry in SQLite.
-
----
-
-## 🤝 Contributing
-
-Contributions are warmly welcomed! Please read our [**CONTRIBUTING.md**](./CONTRIBUTING.md) and [**AI_INSTRUCTIONS.md**](./AI_INSTRUCTIONS.md) before submitting pull requests.
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Ensure tests pass (`pnpm run test` and `pnpm run build`)
-4. Commit your changes (`git commit -m 'feat: add amazing feature'`)
-5. Push to the branch (`git push origin feature/amazing-feature`)
-6. Open a Pull Request
-
----
-
-## 🛡️ Security Policy
-
-Please review our [**SECURITY.md**](./SECURITY.md) to report vulnerabilities or inspect security protocols.
 
 ---
 
