@@ -3,11 +3,22 @@
   "version": "0.1.0",
   "private": true,
   "description": "Open-source, local-first VS Code coding agent platform using browser automation for Web AI providers",
+  "type": "module",
+  "bin": {
+    "web-ai-code-agent": "./bin/cli.mjs"
+  },
   "scripts": {
+    "start": "node bin/cli.mjs",
+    "cli": "node bin/cli.mjs",
+    "demo": "node scripts/run-e2e-demo.mjs",
+    "dev": "npm run build && node bin/cli.mjs",
+    "start:agent": "node apps/agent/dist/main.js",
+    "start:worker": "node apps/browser-worker/dist/main.js",
+    "health": "node bin/cli.mjs --health",
+    "history": "node bin/cli.mjs --history",
     "build": "tsc -b",
     "clean": "tsc -b --clean",
     "test": "node scripts/run-tests.mjs",
-    "demo": "node scripts/run-e2e-demo.mjs",
     "check-clean": "node scripts/check-clean-tree.mjs"
   },
   "devDependencies": {
