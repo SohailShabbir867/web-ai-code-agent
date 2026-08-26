@@ -35,7 +35,7 @@ export class MockWebAIProvider implements WebAIProvider {
       },
     ],
     verification: {
-      commands: ['git status'],
+      commands: [],
     },
   });
 

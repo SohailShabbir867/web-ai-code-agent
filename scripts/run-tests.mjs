@@ -120,7 +120,7 @@ assert.strictEqual(parsedResult.ok, true);
 const brokenLLMOutput = 'Sure! Here is the JSON:\n```json\n{\n  "action": "fix",\n  "count": 5,\n}\n```\nHope that helps!';
 const repairedCandidate = extractJSONCandidate(brokenLLMOutput);
 assert.doesNotThrow(() => JSON.parse(repairedCandidate));
-const parsedPlan = safeParseModelJSON<{ action: string; count: number }>(brokenLLMOutput, { action: 'fallback', count: 0 });
+const parsedPlan = safeParseModelJSON(brokenLLMOutput, { action: 'fallback', count: 0 });
 assert.strictEqual(parsedPlan.action, 'fix');
 assert.strictEqual(parsedPlan.count, 5);
 console.log('✔ Part 3: Wire Protocol & JSON Repair passed\n');
