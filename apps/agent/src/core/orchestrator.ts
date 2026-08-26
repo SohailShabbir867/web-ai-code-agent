@@ -1,4 +1,11 @@
-import { TypedEventEmitter, AgentTask, TaskStatus, assertValidTaskStateTransition } from '@web-ai-code-agent/shared';
+import {
+  TypedEventEmitter,
+  AgentTask,
+  TaskStatus,
+  assertValidTaskStateTransition,
+  ActionPayload,
+  VerificationResult,
+} from '@web-ai-code-agent/shared';
 import { ActionEngine } from '@web-ai-code-agent/action-engine';
 import { ContextEngine } from '@web-ai-code-agent/context-engine';
 import { LocalStorageDatabase } from '@web-ai-code-agent/storage';
@@ -29,57 +36,156 @@ export class AgentOrchestrator extends TypedEventEmitter {
 
   async runTask(task: AgentTask): Promise<void> {
     await this.storage.init();
-    await this.setTaskStatus(task, 'ANALYZING');
+    task.iteration = task.iteration || 1;
+    task.maxIterations = task.maxIterations || 3;
+    task.executedActions = task.executedActions || [];
+    task.proposedActions = task.proposedActions || [];
 
-    // 1. Collect context
-    await this.setTaskStatus(task, 'COLLECTING_CONTEXT');
-    const context = await this.contextEngine.collectContext({ prompt: task.prompt });
+    const startTime = Date.now();
 
-    // 2. Select provider
-    await this.setTaskStatus(task, 'SELECTING_PROVIDER');
-    const provider = this.router.selectProvider(task.taskType, task.providerId);
-    task.providerId = provider.id;
+    while (task.iteration <= task.maxIterations) {
+      try {
+        await this.setTaskStatus(task, 'ANALYZING');
 
-    // 3. Send to provider
-    await this.setTaskStatus(task, 'SENDING');
-    await provider.sendPrompt({
-      taskId: task.id,
-      userPrompt: task.prompt,
-      contextSnippets: context.map((c) => ({ filePath: c.filePath, content: c.content })),
-    });
+        // 1. Collect sanitized, budgeted context
+        await this.setTaskStatus(task, 'COLLECTING_CONTEXT');
+        const context = await this.contextEngine.collectContext({
+          prompt: task.prompt,
+          maxTokens: 8000,
+        });
 
-    // 4. Wait & Extract
-    await this.setTaskStatus(task, 'WAITING_RESPONSE');
-    await provider.waitForCompletion();
-    const response = await provider.extractResponse();
+        // 2. Select AI Provider
+        await this.setTaskStatus(task, 'SELECTING_PROVIDER');
+        const provider = this.router.selectProvider(task.taskType, task.providerId);
+        task.providerId = provider.id;
 
-    // 5. Parse & Validate
-    await this.setTaskStatus(task, 'PARSING');
-    let parsed: any;
-    try {
-      const jsonCandidate = extractJSONCandidate(response.rawText);
-      parsed = JSON.parse(jsonCandidate);
-    } catch {
-      parsed = { summary: response.rawText, actions: [] };
-    }
+        // 3. Dispatch prompt to provider
+        await this.setTaskStatus(task, 'SENDING');
+        const retryFeedback =
+          task.iteration > 1
+            ? `\n\n[Previous Attempt Failed]: ${typeof task.error === 'object' ? task.error?.message : task.error}. Please correct the patch.`
+            : '';
 
-    // 6. Plan actions
-    task.proposedActions = parsed.actions || [];
-    await this.setTaskStatus(task, 'AWAITING_APPROVAL');
+        await provider.sendPrompt({
+          taskId: task.id,
+          userPrompt: `${task.prompt}${retryFeedback}`,
+          contextSnippets: context.map((c) => ({ filePath: c.filePath, content: c.content })),
+        });
 
-    // 7. Execute safe actions
-    await this.setTaskStatus(task, 'EXECUTING');
-    for (const action of task.proposedActions) {
-      const validation = this.safetyEngine.validateAction(action);
-      if (validation.allowed) {
-        const result = await this.actionEngine.execute(action);
-        task.executedActions.push(result);
+        // 4. Wait for response & extract
+        await this.setTaskStatus(task, 'WAITING_RESPONSE');
+        await provider.waitForCompletion();
+        const response = await provider.extractResponse();
+
+        // 5. Parse structured actions
+        await this.setTaskStatus(task, 'PARSING');
+        let parsed: { summary?: string; actions?: ActionPayload[]; verification?: { commands?: string[] } };
+        try {
+          const jsonCandidate = extractJSONCandidate(response.rawText);
+          parsed = JSON.parse(jsonCandidate);
+        } catch {
+          parsed = { summary: response.rawText, actions: [] };
+        }
+
+        task.proposedActions = parsed.actions || [];
+
+        // 6. Validate & Await approval
+        await this.setTaskStatus(task, 'VALIDATING');
+        await this.setTaskStatus(task, 'AWAITING_APPROVAL');
+
+        // 7. Execute safe approved actions
+        await this.setTaskStatus(task, 'EXECUTING');
+        for (const action of task.proposedActions) {
+          const validation = this.safetyEngine.validateAction(action);
+          if (validation.allowed) {
+            await this.emit('action.started', { taskId: task.id, action });
+            const result = await this.actionEngine.execute(action);
+            task.executedActions.push(result);
+            await this.emit('action.completed', { taskId: task.id, result });
+
+            // Audit log
+            await this.storage.logAudit({
+              id: `audit_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+              taskId: task.id,
+              timestamp: Date.now(),
+              event: `action.executed:${action.type}`,
+              risk: action.risk,
+              details: { actionId: action.id, success: result.success },
+            });
+          }
+        }
+
+        // 8. Verify
+        await this.setTaskStatus(task, 'VERIFYING');
+        const verification = await this.verifyChanges(parsed.verification?.commands);
+
+        if (verification.passed) {
+          await this.setTaskStatus(task, 'COMPLETED');
+          task.metrics = {
+            startTime,
+            endTime: Date.now(),
+            durationMs: Date.now() - startTime,
+            iterationsCount: task.iteration,
+          };
+          await this.storage.saveTask(task);
+          await this.emit('task.completed', { taskId: task.id, durationMs: task.metrics.durationMs });
+          return;
+        }
+
+        // Verification failed — handle retry loop
+        if (task.iteration < task.maxIterations) {
+          task.iteration++;
+          task.error = `Verification failed: ${verification.summary}`;
+          await this.setTaskStatus(task, 'RETRYING');
+          await this.emit('task.retrying', {
+            taskId: task.id,
+            iteration: task.iteration,
+            maxIterations: task.maxIterations,
+            previousError: task.error,
+          });
+          continue;
+        } else {
+          throw new Error(`Task exceeded max iterations (${task.maxIterations}) with failing verification.`);
+        }
+      } catch (err: any) {
+        if (task.iteration < task.maxIterations && task.status !== 'RETRYING') {
+          task.iteration++;
+          task.error = err.message;
+          await this.setTaskStatus(task, 'RETRYING');
+          await this.emit('task.retrying', {
+            taskId: task.id,
+            iteration: task.iteration,
+            maxIterations: task.maxIterations,
+            previousError: err.message,
+          });
+          continue;
+        } else {
+          task.status = 'FAILED';
+          task.error = err.message;
+          await this.storage.saveTask(task);
+          await this.emit('task.failed', { taskId: task.id, error: err.message, fatal: true });
+          return;
+        }
       }
     }
+  }
 
-    // 8. Complete
-    await this.setTaskStatus(task, 'COMPLETED');
-    await this.storage.saveTask(task);
+  private async verifyChanges(commands?: string[]): Promise<VerificationResult> {
+    if (!commands || commands.length === 0) {
+      return { passed: true, summary: 'No verification test commands specified' };
+    }
+
+    for (const cmd of commands) {
+      const res = await this.actionEngine.terminalTools.runCommand(cmd, 30000);
+      if (res.exitCode !== 0) {
+        return {
+          passed: false,
+          summary: `Command "${cmd}" exited with code ${res.exitCode}`,
+          testOutput: res.stderr || res.stdout,
+        };
+      }
+    }
+    return { passed: true, summary: 'All verification commands passed' };
   }
 
   private async setTaskStatus(task: AgentTask, status: TaskStatus): Promise<void> {

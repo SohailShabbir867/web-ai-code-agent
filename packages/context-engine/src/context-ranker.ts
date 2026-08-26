@@ -52,27 +52,35 @@ export class ContextRanker {
 
   budgetSnippets(snippets: RankedContextSnippet[], maxTokens = 8000): RankedContextSnippet[] {
     const selected: RankedContextSnippet[] = [];
+    const skipped: RankedContextSnippet[] = [];
     let currentTokens = 0;
 
+    // First pass: greedily take snippets (already sorted by score) that fit as-is. Snippets that
+    // don't fit are deferred to `skipped` instead of immediately truncated — a smaller, lower-scored
+    // snippet later in the list may still fit the remaining budget and shouldn't be crowded out by
+    // an oversized higher-scored one.
     for (const snippet of snippets) {
       if (currentTokens + snippet.tokenEstimate <= maxTokens) {
         selected.push(snippet);
         currentTokens += snippet.tokenEstimate;
       } else {
-        // Truncate large files to fit remaining budget
-        const remainingTokens = maxTokens - currentTokens;
-        if (remainingTokens > 200) {
-          const maxChars = remainingTokens * 4;
-          const truncatedContent = snippet.content.substring(0, maxChars) + '\n\n// ... [Content Truncated due to Context Budget]';
-          selected.push({
-            ...snippet,
-            content: truncatedContent,
-            tokenEstimate: remainingTokens,
-            reason: `${snippet.reason} (Truncated to fit budget)`,
-          });
-          break;
-        }
+        skipped.push(snippet);
       }
+    }
+
+    // Second pass: if there's meaningful budget left over, spend it by truncating the
+    // highest-scored snippet that didn't fit (skipped preserves score-descending order).
+    const remainingTokens = maxTokens - currentTokens;
+    if (remainingTokens > 200 && skipped.length > 0) {
+      const best = skipped[0];
+      const maxChars = remainingTokens * 4;
+      const truncatedContent = best.content.substring(0, maxChars) + '\n\n// ... [Content Truncated due to Context Budget]';
+      selected.push({
+        ...best,
+        content: truncatedContent,
+        tokenEstimate: remainingTokens,
+        reason: `${best.reason} (Truncated to fit budget)`,
+      });
     }
 
     return selected;
