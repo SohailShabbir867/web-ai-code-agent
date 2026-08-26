@@ -3,17 +3,19 @@ import type { ProviderSelectorConfig } from '@web-ai-code-agent/providers';
 export class PageController {
   constructor(private selectors: ProviderSelectorConfig) {}
 
-  async navigateTo(url: string): Promise<void> {
-    console.log(`[PageController] Navigating to: ${url}`);
+  async navigateTo(url?: string): Promise<void> {
+    const target = url || this.selectors.baseUrl;
+    console.log(`[PageController] Navigating to target: ${target}`);
   }
 
   async submitPrompt(text: string): Promise<void> {
-    console.log(`[PageController] Entering prompt using input selector: ${this.selectors.inputSelector}`);
-    console.log(`[PageController] Submitting using button selector: ${this.selectors.submitButtonSelector}`);
+    console.log(`[PageController] Submitting prompt (${text.length} chars)`);
+    console.log(`[PageController] Candidate input selectors: ${this.selectors.inputSelectors.join(', ')}`);
+    console.log(`[PageController] Candidate submit selectors: ${this.selectors.submitButtonSelectors.join(', ')}`);
   }
 
   async extractResponseText(): Promise<string> {
-    console.log(`[PageController] Extracting text from response container: ${this.selectors.responseContainerSelector}`);
+    console.log(`[PageController] Extracting text using response selectors: ${this.selectors.responseContainerSelectors.join(', ')}`);
     return 'Sample extracted model response';
   }
 }
