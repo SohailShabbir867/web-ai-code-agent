@@ -1,0 +1,17 @@
+{
+  "name": "web-ai-code-agent-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open-source, local-first VS Code coding agent platform using browser automation for Web AI providers",
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "tsc -b --clean",
+    "test": "node scripts/run-tests.mjs",
+    "check-clean": "node scripts/check-clean-tree.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "typescript": "^5.4.5"
+  },
+  "packageManager": "pnpm@9.0.0"
+}

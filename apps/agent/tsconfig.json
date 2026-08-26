@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "composite": true
+  },
+  "references": [
+    { "path": "../../packages/shared" },
+    { "path": "../../packages/protocol" },
+    { "path": "../../packages/provider-sdk" },
+    { "path": "../../packages/providers" },
+    { "path": "../../packages/action-engine" },
+    { "path": "../../packages/context-engine" },
+    { "path": "../../packages/storage" },
+    { "path": "../../packages/config" }
+  ],
+  "include": ["src"]
+}

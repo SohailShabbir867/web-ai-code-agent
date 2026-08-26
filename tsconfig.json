@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "composite": true
+  },
+  "files": [],
+  "references": [
+    { "path": "./packages/shared" },
+    { "path": "./packages/protocol" },
+    { "path": "./packages/provider-sdk" },
+    { "path": "./packages/providers" },
+    { "path": "./packages/action-engine" },
+    { "path": "./packages/context-engine" },
+    { "path": "./packages/storage" },
+    { "path": "./packages/config" },
+    { "path": "./apps/agent" },
+    { "path": "./apps/browser-worker" },
+    { "path": "./apps/extension" }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "name": "@web-ai-code-agent/browser-worker",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/main.js",
+  "types": "./dist/main.d.ts",
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "tsc -b --clean",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@web-ai-code-agent/shared": "workspace:*",
+    "@web-ai-code-agent/protocol": "workspace:*",
+    "@web-ai-code-agent/provider-sdk": "workspace:*",
+    "@web-ai-code-agent/providers": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "typescript": "^5.4.5"
+  }
+}
