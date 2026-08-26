@@ -116,12 +116,13 @@ const serialized = serializeProtocolMessage(taskMsg);
 const parsedResult = parseProtocolMessageJSON(serialized);
 assert.strictEqual(parsedResult.ok, true);
 
-// Test JSON Repair Engine
+// Test JSON Repair Engine (strips conversational wrapper & trailing commas)
 const brokenLLMOutput = 'Sure! Here is the JSON:\n```json\n{\n  "action": "fix",\n  "count": 5,\n}\n```\nHope that helps!';
 const repairedCandidate = extractJSONCandidate(brokenLLMOutput);
-assert.strictEqual(repairedCandidate, '{\n  "action": "fix",\n  "count": 5\n}');
-const parsedPlan = safeParseModelJSON<{ action: string }>(brokenLLMOutput, { action: 'fallback' });
+assert.doesNotThrow(() => JSON.parse(repairedCandidate));
+const parsedPlan = safeParseModelJSON<{ action: string; count: number }>(brokenLLMOutput, { action: 'fallback', count: 0 });
 assert.strictEqual(parsedPlan.action, 'fix');
+assert.strictEqual(parsedPlan.count, 5);
 console.log('✔ Part 3: Wire Protocol & JSON Repair passed\n');
 
 // ==========================================
@@ -163,6 +164,7 @@ console.log('✔ Part 6/7: Web AI Adapters passed\n');
 console.log('[Test 6 - Part 8] SecretScanner: Detection and Redaction');
 const scanner = new SecretScanner();
 assert.strictEqual(scanner.isSensitiveFilePath('.env'), true);
+assert.strictEqual(scanner.isSensitiveFilePath('.env.production'), true);
 assert.strictEqual(scanner.isSensitiveFilePath('id_rsa'), true);
 assert.strictEqual(scanner.isSensitiveFilePath('src/app.ts'), false);
 const redaction = scanner.redactSecrets('API_KEY=ghp_123456789012345678901234567890123456');
@@ -265,6 +267,7 @@ console.log('✔ Part 14: Config Management passed\n');
 // 13. Part 15 Test: Agent Brain & Reflexion Loop
 // ==========================================
 console.log('[Test 13 - Part 15] Agent Brain: Reflexion Loop & Task Execution');
+const testOrchDir = await fs.mkdtemp(path.join(os.tmpdir(), 'webai-orch-'));
 const providersMap = new Map();
 providersMap.set('mock-provider', mockProvider);
 providersMap.set('chatgpt-web', chatgpt);
@@ -273,7 +276,7 @@ providersMap.set('deepseek-web', deepseek);
 const router = new ModelRouter(providersMap);
 assert.strictEqual(router.selectProvider('debug').id, 'deepseek-web');
 
-const agentOrchestrator = new AgentOrchestrator(process.cwd(), providersMap);
+const agentOrchestrator = new AgentOrchestrator(testOrchDir, providersMap);
 let taskCompleted = false;
 agentOrchestrator.on('task.statusChanged', (e) => {
   if (e.to === 'COMPLETED') taskCompleted = true;
@@ -296,6 +299,7 @@ await agentOrchestrator.runTask({
 });
 
 assert.strictEqual(taskCompleted, true);
+await fs.rm(testOrchDir, { recursive: true, force: true });
 console.log('✔ Part 15: Agent Brain & Reflexion Loop passed\n');
 
 // ==========================================
