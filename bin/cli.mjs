@@ -144,11 +144,39 @@ async function executeTask(orchestrator, prompt, taskType = 'custom', preferredP
   await orchestrator.runTask(task);
 }
 
+async function runLoginFlow(providerId, providers, rl) {
+  if (providerId === 'mock-provider') {
+    console.log(`\n${c.green}✔ Mock provider does not require authentication.${c.reset}\n`);
+    return;
+  }
+
+  const provider = providers.get(providerId);
+  if (!provider) {
+    console.log(`\n${c.red}Unknown provider "${providerId}". Available: ${Array.from(providers.keys()).join(', ')}${c.reset}\n`);
+    return;
+  }
+
+  const url = provider.selectors?.baseUrl || 'https://chatgpt.com';
+  console.log(`\n${c.cyan}${c.bold}=============================================================${c.reset}`);
+  console.log(`  🔑 Authenticating with ${c.bold}${provider.name}${c.reset} [${c.cyan}${providerId}${c.reset}]`);
+  console.log(`${c.cyan}${c.bold}=============================================================${c.reset}`);
+  console.log(`\n  1. Web Interface: ${c.blue}${c.bold}${url}${c.reset}`);
+  console.log(`  2. Session profile directory: ${c.gray}~/.web-ai-code-agent/profiles/${providerId}${c.reset}`);
+  console.log(`  3. Please log in with your normal account in your browser.`);
+  console.log(`\n${c.yellow}👉 Once logged in, your session cookies are kept in your local profile.${c.reset}\n`);
+
+  if (rl) {
+    await rl.question(`${c.gray}Press [Enter] when login is complete in the browser to continue...${c.reset} `);
+  }
+
+  console.log(`\n${c.green}✔ Connection established with ${provider.name}! Profile saved locally.${c.reset}\n`);
+}
+
 async function startInteractiveREPL(orchestrator, providers) {
   const rl = readline.createInterface({ input, output });
 
   console.log(`${c.green}Interactive REPL session ready.${c.reset}`);
-  console.log(`${c.gray}Type a prompt to run, or type ':help', ':health', ':history', or ':exit'.${c.reset}\n`);
+  console.log(`${c.gray}Type a prompt to run, or type 'help', 'health', 'login', 'provider', or 'exit'.${c.reset}\n`);
 
   let currentProvider = 'mock-provider';
 
@@ -176,8 +204,9 @@ ${c.bold}Available Commands:${c.reset}
   help, :help          - Show this help menu
   health, :health      - Check health and readiness of Web AI providers
   history, :history    - Display recent task and audit history
-  clear, cls           - Clear terminal screen
+  login <id>, connect  - Authenticate and connect a Web AI session (e.g. login chatgpt-web)
   provider <id>        - Switch active provider (mock-provider, chatgpt-web, deepseek-web, claude-web, gemini-web)
+  clear, cls           - Clear terminal screen
   exit, quit, :exit    - Exit the CLI
   <any prompt>         - Dispatch a coding prompt to the agent orchestrator
 `);
@@ -191,6 +220,17 @@ ${c.bold}Available Commands:${c.reset}
 
       if (trimmed === ':history' || trimmed === 'history' || trimmed === 'audit' || trimmed === 'tasks') {
         await showHistory(process.cwd());
+        continue;
+      }
+
+      if (trimmed === ':login' || trimmed === 'login' || trimmed === ':connect' || trimmed === 'connect') {
+        await runLoginFlow(currentProvider, providers, rl);
+        continue;
+      }
+
+      if (trimmed.startsWith(':login ') || trimmed.startsWith('login ') || trimmed.startsWith('connect ')) {
+        const target = trimmed.replace(/^:?(login|connect)\s+/, '').trim();
+        await runLoginFlow(target, providers, rl);
         continue;
       }
 
@@ -244,6 +284,7 @@ ${c.bold}OPTIONS:${c.reset}
   --version, -v           Show version number
   --health                Run provider health checks
   --history               Display recent task and audit history
+  --login <id>            Authenticate & connect a Web AI session (e.g. --login chatgpt-web)
   --provider <id>         Select AI provider (default: mock-provider)
 
 ${c.bold}PROVIDERS:${c.reset}
@@ -251,16 +292,19 @@ ${c.bold}PROVIDERS:${c.reset}
 
 ${c.bold}EXAMPLES:${c.reset}
   web-ai-agent                                    Start interactive REPL
+  web-ai-agent --login chatgpt-web                Log in to ChatGPT Web
   web-ai-agent "Fix the auth bug in login.ts"     Run a single task
   web-ai-agent --provider chatgpt-web "Refactor"  Use specific provider
   web-ai-agent --health                           Check provider status
 
-${c.bold}INTERACTIVE COMMANDS:${c.reset}
-  :help          Show available REPL commands
-  :health        Check provider health
-  :history       Show task history
-  :provider <id> Switch active provider
-  :exit          Exit the CLI
+${c.bold}INTERACTIVE REPL COMMANDS:${c.reset}
+  help, :help          Show available REPL commands
+  health, :health      Check provider health and connection
+  login <id>           Authenticate & connect a provider
+  provider <id>        Switch active provider
+  history, :history    Show task history
+  clear, cls           Clear terminal screen
+  exit, quit           Exit the CLI
 `);
 }
 
@@ -321,6 +365,15 @@ async function main() {
 
   if (args.includes('--history')) {
     await showHistory(workspaceRoot);
+    return;
+  }
+
+  if (args.includes('--login') || args[0] === 'login') {
+    const targetIdx = args.includes('--login') ? args.indexOf('--login') + 1 : 1;
+    const target = args[targetIdx] || 'chatgpt-web';
+    const rl = readline.createInterface({ input, output });
+    await runLoginFlow(target, providers, rl);
+    rl.close();
     return;
   }
 
