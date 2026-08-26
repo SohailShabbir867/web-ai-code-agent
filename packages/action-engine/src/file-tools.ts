@@ -49,18 +49,85 @@ export class FileTools {
     await fs.rm(fullPath, { force: true });
   }
 
+  /**
+   * Applies patches with multi-strategy fallbacks:
+   * 1. ACI Search & Replace blocks (<<<<<<< SEARCH ... ======= ... >>>>>>>)
+   * 2. Unified Diff Hunks (--- / +++ / @@)
+   * 3. Whole file replacement
+   */
   async applyPatch(filePath: string, patchContent: string): Promise<void> {
     const fullPath = this.resolveSafePath(filePath);
+    const currentContent = (await this.fileExists(filePath)) ? await this.readFile(filePath) : '';
 
-    // If it's a raw file replacement (not a unified diff)
-    if (!patchContent.includes('@@') && !patchContent.startsWith('---')) {
-      await this.writeFile(filePath, patchContent);
+    // Strategy 1: Check for ACI Search/Replace blocks (SWE-agent / Aider standard)
+    if (patchContent.includes('<<<<<<< SEARCH') && patchContent.includes('=======')) {
+      const patched = this.applySearchReplaceBlocks(currentContent, patchContent);
+      await this.writeFile(filePath, patched);
       return;
     }
 
-    const currentContent = (await this.fileExists(filePath)) ? await this.readFile(filePath) : '';
-    const patchedContent = this.applyUnifiedDiff(currentContent, patchContent);
-    await this.writeFile(filePath, patchedContent);
+    // Strategy 2: Unified diff hunks
+    if (patchContent.includes('@@') || patchContent.startsWith('---')) {
+      const patched = this.applyUnifiedDiff(currentContent, patchContent);
+      await this.writeFile(filePath, patched);
+      return;
+    }
+
+    // Strategy 3: Full file replacement
+    await this.writeFile(filePath, patchContent);
+  }
+
+  /**
+   * Parses and executes multiple <<<<<<< SEARCH ... ======= ... >>>>>>> blocks
+   * with exact and whitespace-tolerant fuzzy matching.
+   */
+  applySearchReplaceBlocks(original: string, patch: string): string {
+    const blockRegex = /<{7}\s*SEARCH\s*\n([\s\S]*?)\n={7}\s*\n([\s\S]*?)\n>{7}/g;
+    let result = original;
+    let match: RegExpExecArray | null;
+
+    while ((match = blockRegex.exec(patch)) !== null) {
+      const searchBlock = match[1];
+      const replaceBlock = match[2];
+      result = this.replaceSearchBlock(result, searchBlock, replaceBlock);
+    }
+
+    return result;
+  }
+
+  /**
+   * Replaces a search block within text, first attempting exact match,
+   * then falling back to line-trimmed fuzzy matching.
+   */
+  replaceSearchBlock(original: string, search: string, replace: string): string {
+    // 1. Direct exact match
+    if (original.includes(search)) {
+      return original.replace(search, replace);
+    }
+
+    // 2. Whitespace-trimmed line match
+    const origLines = original.split('\n');
+    const searchLines = search.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
+    if (searchLines.length === 0) return original;
+
+    for (let i = 0; i <= origLines.length - searchLines.length; i++) {
+      let matches = true;
+      for (let j = 0; j < searchLines.length; j++) {
+        if (origLines[i + j].trim() !== searchLines[j]) {
+          matches = false;
+          break;
+        }
+      }
+
+      if (matches) {
+        const replaceLines = replace.split('\n');
+        origLines.splice(i, searchLines.length, ...replaceLines);
+        return origLines.join('\n');
+      }
+    }
+
+    // If block not found, return unchanged
+    return original;
   }
 
   private applyUnifiedDiff(original: string, diff: string): string {
@@ -72,10 +139,7 @@ export class FileTools {
 
     for (let i = 0; i < diffLines.length; i++) {
       const line = diffLines[i];
-      if (line.startsWith('---') || line.startsWith('+++')) {
-        continue;
-      }
-      if (line.startsWith('@@')) {
+      if (line.startsWith('---') || line.startsWith('+++') || line.startsWith('@@')) {
         continue;
       }
       if (line.startsWith('+')) {
@@ -89,7 +153,6 @@ export class FileTools {
       }
     }
 
-    // Append any remaining original lines if not covered by hunks
     while (origIdx < originalLines.length) {
       resultLines.push(originalLines[origIdx]);
       origIdx++;

@@ -11,9 +11,19 @@ import { ContextEngine } from '@web-ai-code-agent/context-engine';
 import { LocalStorageDatabase } from '@web-ai-code-agent/storage';
 import { defaultAppConfig } from '@web-ai-code-agent/config';
 import { WebAIProvider } from '@web-ai-code-agent/provider-sdk';
-import { extractJSONCandidate } from '@web-ai-code-agent/protocol';
+import { extractJSONCandidate, safeParseModelJSON } from '@web-ai-code-agent/protocol';
 import { SafetyEngine } from '../safety/safety-engine.js';
 import { ModelRouter } from './model-router.js';
+
+export interface ModelParsedPlan {
+  thought?: string;
+  reflection?: string;
+  summary?: string;
+  actions: ActionPayload[];
+  verification?: {
+    commands?: string[];
+  };
+}
 
 export class AgentOrchestrator extends TypedEventEmitter {
   private actionEngine: ActionEngine;
@@ -47,11 +57,12 @@ export class AgentOrchestrator extends TypedEventEmitter {
       try {
         await this.setTaskStatus(task, 'ANALYZING');
 
-        // 1. Collect sanitized, budgeted context
+        // 1. Collect sanitized, budgeted context and symbol map
         await this.setTaskStatus(task, 'COLLECTING_CONTEXT');
         const context = await this.contextEngine.collectContext({
           prompt: task.prompt,
           maxTokens: 8000,
+          includeRepoMap: task.iteration === 1,
         });
 
         // 2. Select AI Provider
@@ -59,16 +70,13 @@ export class AgentOrchestrator extends TypedEventEmitter {
         const provider = this.router.selectProvider(task.taskType, task.providerId);
         task.providerId = provider.id;
 
-        // 3. Dispatch prompt to provider
+        // 3. Construct Reflexion Self-Healing Prompt
         await this.setTaskStatus(task, 'SENDING');
-        const retryFeedback =
-          task.iteration > 1
-            ? `\n\n[Previous Attempt Failed]: ${typeof task.error === 'object' ? task.error?.message : task.error}. Please correct the patch.`
-            : '';
+        const formattedUserPrompt = this.formatReflexionPrompt(task);
 
         await provider.sendPrompt({
           taskId: task.id,
-          userPrompt: `${task.prompt}${retryFeedback}`,
+          userPrompt: formattedUserPrompt,
           contextSnippets: context.map((c) => ({ filePath: c.filePath, content: c.content })),
         });
 
@@ -77,15 +85,12 @@ export class AgentOrchestrator extends TypedEventEmitter {
         await provider.waitForCompletion();
         const response = await provider.extractResponse();
 
-        // 5. Parse structured actions
+        // 5. Parse structured actions with automated JSON repair
         await this.setTaskStatus(task, 'PARSING');
-        let parsed: { summary?: string; actions?: ActionPayload[]; verification?: { commands?: string[] } };
-        try {
-          const jsonCandidate = extractJSONCandidate(response.rawText);
-          parsed = JSON.parse(jsonCandidate);
-        } catch {
-          parsed = { summary: response.rawText, actions: [] };
-        }
+        const parsed = safeParseModelJSON<ModelParsedPlan>(response.rawText, {
+          summary: response.rawText,
+          actions: [],
+        });
 
         task.proposedActions = parsed.actions || [];
 
@@ -112,6 +117,10 @@ export class AgentOrchestrator extends TypedEventEmitter {
               risk: action.risk,
               details: { actionId: action.id, success: result.success },
             });
+
+            if (!result.success) {
+              throw new Error(`Action "${action.type}" failed on "${action.path || action.command}": ${result.error}`);
+            }
           }
         }
 
@@ -132,10 +141,10 @@ export class AgentOrchestrator extends TypedEventEmitter {
           return;
         }
 
-        // Verification failed — handle retry loop
+        // Verification failed — handle retry loop with Reflexion
         if (task.iteration < task.maxIterations) {
           task.iteration++;
-          task.error = `Verification failed: ${verification.summary}`;
+          task.error = `Verification failed: ${verification.summary}\nTest Output:\n${verification.testOutput || 'No output'}`;
           await this.setTaskStatus(task, 'RETRYING');
           await this.emit('task.retrying', {
             taskId: task.id,
@@ -168,6 +177,28 @@ export class AgentOrchestrator extends TypedEventEmitter {
         }
       }
     }
+  }
+
+  private formatReflexionPrompt(task: AgentTask): string {
+    if (task.iteration === 1) {
+      return task.prompt;
+    }
+
+    const previousErrorText = typeof task.error === 'object' ? task.error?.message : task.error;
+    return `
+${task.prompt}
+
+============================================================
+[REFLEXION VERBAL REINFORCEMENT - ATTEMPT #${task.iteration}]
+The previous patch did not pass verification.
+Error Diagnosis:
+${previousErrorText}
+
+Instructions for Self-Correction:
+1. Reflect on why the previous action failed.
+2. Formulate a corrected hypothesis.
+3. Output the exact updated JSON actions (using <<<<<<< SEARCH / ======= / >>>>>>> blocks or file.write).
+============================================================`.trim();
   }
 
   private async verifyChanges(commands?: string[]): Promise<VerificationResult> {

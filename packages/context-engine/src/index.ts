@@ -1,31 +1,35 @@
 import { SecretScanner } from './secret-scanner.js';
 import { ContextRanker, RankedContextSnippet } from './context-ranker.js';
+import { RepoIndexer, FileOutline } from './repo-indexer.js';
 
 export * from './secret-scanner.js';
 export * from './context-ranker.js';
+export * from './repo-indexer.js';
 
 export interface ContextQuery {
   prompt: string;
   activeFile?: string;
   maxTokens?: number;
   keywords?: string[];
+  includeRepoMap?: boolean;
 }
 
 export class ContextEngine {
   private scanner: SecretScanner;
   private ranker: ContextRanker;
+  private indexer: RepoIndexer;
 
   constructor(private workspaceRoot: string) {
     this.scanner = new SecretScanner();
     this.ranker = new ContextRanker();
+    this.indexer = new RepoIndexer();
   }
 
   async collectContext(query: ContextQuery): Promise<RankedContextSnippet[]> {
-    // In local dev/mock, return sample workspace files sanitized with SecretScanner
     const candidateFiles = [
       {
         filePath: 'src/main.ts',
-        content: `import express from 'express';\nconst app = express();\napp.listen(3000);\n`,
+        content: `import express from 'express';\nexport class Application {\n  start(): void {}\n}\n`,
       },
       {
         filePath: 'package.json',
@@ -44,6 +48,20 @@ export class ContextEngine {
 
     const keywords = query.keywords || query.prompt.split(/\s+/);
     const ranked = this.ranker.rankFiles(sanitizedFiles, query.activeFile, keywords);
-    return this.ranker.budgetSnippets(ranked, query.maxTokens ?? 8000);
+    const budgeted = this.ranker.budgetSnippets(ranked, query.maxTokens ?? 8000);
+
+    // Optionally append repo outline map
+    if (query.includeRepoMap) {
+      const repoMap = this.indexer.generateRepoMap(sanitizedFiles);
+      budgeted.unshift({
+        filePath: '<REPO_OUTLINE_MAP>',
+        content: repoMap,
+        score: 999,
+        reason: 'Repository symbol index map',
+        tokenEstimate: Math.ceil(repoMap.length / 4),
+      });
+    }
+
+    return budgeted;
   }
 }

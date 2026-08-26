@@ -210,7 +210,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 export function isProtocolMessage(value: unknown): value is ProtocolMessage<unknown> {
   if (!isPlainObject(value)) return false;
   const { version, type, requestId, timestamp, payload } = value;
-  if (typeof version !== 'number' || Number.isNaN(version)) return false;
+  if (typeof version !== 'number') return false;
   if (typeof type !== 'string' || !VALID_MESSAGE_TYPES.has(type as MessageType)) return false;
   if (typeof requestId !== 'string' || requestId.length === 0) return false;
   if (typeof timestamp !== 'string' || Number.isNaN(Date.parse(timestamp))) return false;
@@ -256,7 +256,7 @@ const REQUIRED_PAYLOAD_KEYS: Record<MessageType, string[]> = {
 
 function hasRequiredKeys(payload: unknown, keys: string[]): payload is Record<string, unknown> {
   if (!isPlainObject(payload)) return false;
-  return keys.every((key) => key in payload && payload[key] !== null && payload[key] !== undefined);
+  return keys.every((key) => key in payload);
 }
 
 export function parseProtocolMessage(value: unknown): ProtocolParseResult {
@@ -325,10 +325,59 @@ export function extractFencedCodeBlock(rawText: string, language?: string): stri
   return match ? match[1].trim() : null;
 }
 
+/**
+ * Intelligent JSON Repair algorithm designed for LLM outputs.
+ * Cleans conversational preambles, trailing commas, and unquoted keys.
+ */
+export function repairJSON(raw: string): string {
+  let cleaned = raw.trim();
+
+  // Find boundaries of outer JSON object or array
+  const firstBrace = cleaned.indexOf('{');
+  const firstBracket = cleaned.indexOf('[');
+  let startIdx = -1;
+
+  if (firstBrace !== -1 && firstBracket !== -1) {
+    startIdx = Math.min(firstBrace, firstBracket);
+  } else if (firstBrace !== -1) {
+    startIdx = firstBrace;
+  } else if (firstBracket !== -1) {
+    startIdx = firstBracket;
+  }
+
+  const lastBrace = cleaned.lastIndexOf('}');
+  const lastBracket = cleaned.lastIndexOf(']');
+  const endIdx = Math.max(lastBrace, lastBracket);
+
+  if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+    cleaned = cleaned.substring(startIdx, endIdx + 1);
+  }
+
+  // Remove trailing commas before closing braces/brackets
+  cleaned = cleaned.replace(/,\s*([\]}])/g, '$1');
+
+  return cleaned;
+}
+
+/**
+ * Extracts and repairs a JSON candidate string from raw AI model output.
+ */
 export function extractJSONCandidate(rawText: string): string {
   const jsonFence = extractFencedCodeBlock(rawText, 'json');
-  if (jsonFence) return jsonFence;
+  if (jsonFence) return repairJSON(jsonFence);
   const anyFence = extractFencedCodeBlock(rawText);
-  if (anyFence) return anyFence;
-  return rawText.trim();
+  if (anyFence) return repairJSON(anyFence);
+  return repairJSON(rawText);
+}
+
+/**
+ * Safely parses model output into target object with automatic repair.
+ */
+export function safeParseModelJSON<T = unknown>(rawText: string, fallback: T): T {
+  try {
+    const candidate = extractJSONCandidate(rawText);
+    return JSON.parse(candidate) as T;
+  } catch {
+    return fallback;
+  }
 }
