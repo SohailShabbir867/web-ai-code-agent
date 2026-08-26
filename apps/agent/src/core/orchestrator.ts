@@ -1,9 +1,10 @@
-import { TypedEventEmitter, AgentTask, TaskStatus } from '@web-ai-code-agent/shared';
+import { TypedEventEmitter, AgentTask, TaskStatus, assertValidTaskStateTransition } from '@web-ai-code-agent/shared';
 import { ActionEngine } from '@web-ai-code-agent/action-engine';
 import { ContextEngine } from '@web-ai-code-agent/context-engine';
 import { LocalStorageDatabase } from '@web-ai-code-agent/storage';
 import { defaultAppConfig } from '@web-ai-code-agent/config';
 import { WebAIProvider } from '@web-ai-code-agent/provider-sdk';
+import { extractJSONCandidate } from '@web-ai-code-agent/protocol';
 import { SafetyEngine } from '../safety/safety-engine.js';
 import { ModelRouter } from './model-router.js';
 
@@ -44,7 +45,7 @@ export class AgentOrchestrator extends TypedEventEmitter {
     await provider.sendPrompt({
       taskId: task.id,
       userPrompt: task.prompt,
-      contextSnippets: context.map((c) => ({ file: c.filePath, content: c.content })),
+      contextSnippets: context.map((c) => ({ filePath: c.filePath, content: c.content })),
     });
 
     // 4. Wait & Extract
@@ -56,7 +57,8 @@ export class AgentOrchestrator extends TypedEventEmitter {
     await this.setTaskStatus(task, 'PARSING');
     let parsed: any;
     try {
-      parsed = JSON.parse(response.rawText);
+      const jsonCandidate = extractJSONCandidate(response.rawText);
+      parsed = JSON.parse(jsonCandidate);
     } catch {
       parsed = { summary: response.rawText, actions: [] };
     }
@@ -82,8 +84,9 @@ export class AgentOrchestrator extends TypedEventEmitter {
 
   private async setTaskStatus(task: AgentTask, status: TaskStatus): Promise<void> {
     const from = task.status;
+    assertValidTaskStateTransition(task.id, from, status);
     task.status = status;
     task.updatedAt = Date.now();
-    await this.emit('task.statusChanged', { taskId: task.id, from, to: status });
+    await this.emit('task.statusChanged', { taskId: task.id, from, to: status, timestamp: task.updatedAt });
   }
 }
