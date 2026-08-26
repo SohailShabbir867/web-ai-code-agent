@@ -9,6 +9,16 @@ import { SecretScanner } from '../packages/context-engine/dist/secret-scanner.js
 import { TerminalTools } from '../packages/action-engine/dist/terminal-tools.js';
 import { MockWebAIProvider } from '../packages/provider-sdk/dist/mock.js';
 import { ChatGPTAdapter } from '../packages/providers/dist/chatgpt.js';
+import {
+  PROTOCOL_VERSION,
+  createProtocolMessage,
+  isProtocolMessage,
+  parseProtocolMessage,
+  parseProtocolMessageJSON,
+  serializeProtocolMessage,
+  extractFencedCodeBlock,
+  extractJSONCandidate,
+} from '../packages/protocol/dist/messages.js';
 
 console.log('Running Web AI Code Agent Test Suite...\n');
 
@@ -149,8 +159,38 @@ assert.strictEqual(emitter.listenerCount(), 0);
 
 console.log('✔ Part 2: Typed Event Bus & Asynchronous Pub/Sub passed\n');
 
-// 3. Part 8 Test: SecretScanner
-console.log('[Test 3 - Part 8] SecretScanner: detection and redaction');
+// 3. Part 3 Test: Versioned Wire Protocol & Message Serialization
+console.log('[Test 3 - Part 3] Wire Protocol: Envelope Validation, JSON Parsing & Codeblock Extractors');
+const taskMsg = createProtocolMessage('task.create', {
+  taskType: 'debug',
+  prompt: 'Fix memory leak',
+  workspacePath: '/workspace/project',
+});
+assert.strictEqual(taskMsg.version, PROTOCOL_VERSION);
+assert.strictEqual(taskMsg.type, 'task.create');
+assert.strictEqual(isProtocolMessage(taskMsg), true);
+
+const serialized = serializeProtocolMessage(taskMsg);
+const parsedResult = parseProtocolMessageJSON(serialized);
+assert.strictEqual(parsedResult.ok, true);
+if (parsedResult.ok) {
+  assert.strictEqual(parsedResult.message.type, 'task.create');
+  assert.strictEqual(parsedResult.message.payload.prompt, 'Fix memory leak');
+}
+
+// Test malformed payload rejection
+const badMsg = { version: 1, type: 'task.create', requestId: '123', timestamp: new Date().toISOString(), payload: {} };
+const badParse = parseProtocolMessage(badMsg);
+assert.strictEqual(badParse.ok, false);
+assert.strictEqual(badParse.code, 'INVALID_PAYLOAD');
+
+// Test codeblock extractors
+const markdownRaw = 'Here is the plan:\n```json\n{\n  "action": "fix"\n}\n```\nDone.';
+assert.strictEqual(extractJSONCandidate(markdownRaw), '{\n  "action": "fix"\n}');
+console.log('✔ Part 3: Versioned Wire Protocol & Message Serialization passed\n');
+
+// 4. Part 8 Test: SecretScanner
+console.log('[Test 4 - Part 8] SecretScanner: detection and redaction');
 const scanner = new SecretScanner();
 assert.strictEqual(scanner.isSensitiveFilePath('.env'), true);
 assert.strictEqual(scanner.isSensitiveFilePath('id_rsa'), true);
@@ -160,8 +200,8 @@ assert.strictEqual(redaction.foundSecretsCount, 1);
 assert.ok(redaction.sanitized.includes('[REDACTED_SECRET_'));
 console.log('✔ Part 8: SecretScanner passed\n');
 
-// 4. Part 11 Test: TerminalTools Risk Classification
-console.log('[Test 4 - Part 11] TerminalTools: Risk Level Classification');
+// 5. Part 11 Test: TerminalTools Risk Classification
+console.log('[Test 5 - Part 11] TerminalTools: Risk Level Classification');
 const terminal = new TerminalTools(process.cwd());
 assert.strictEqual(terminal.classifyRisk('rm -rf /'), 'critical');
 assert.strictEqual(terminal.classifyRisk('npm install express'), 'high');
@@ -169,8 +209,8 @@ assert.strictEqual(terminal.classifyRisk('npm test'), 'medium');
 assert.strictEqual(terminal.classifyRisk('git status'), 'low');
 console.log('✔ Part 11: TerminalTools passed\n');
 
-// 5. Part 4 & 5 Test: MockWebAIProvider
-console.log('[Test 5 - Part 4/5] MockWebAIProvider: Extraction and Health');
+// 6. Part 4 & 5 Test: MockWebAIProvider
+console.log('[Test 6 - Part 4/5] MockWebAIProvider: Extraction and Health');
 const mockProvider = new MockWebAIProvider();
 const health = await mockProvider.healthCheck();
 assert.strictEqual(health.healthy, true);
@@ -179,11 +219,11 @@ assert.strictEqual(response.finished, true);
 assert.ok(response.rawText.includes('Mock automated resolution'));
 console.log('✔ Part 4/5: MockWebAIProvider passed\n');
 
-// 6. Part 6 Test: ChatGPTAdapter
-console.log('[Test 6 - Part 6] ChatGPTAdapter: Capabilities and Selectors');
+// 7. Part 6 Test: ChatGPTAdapter
+console.log('[Test 7 - Part 6] ChatGPTAdapter: Capabilities and Selectors');
 const gpt = new ChatGPTAdapter();
 assert.strictEqual(gpt.capabilities.supportsCode, true);
 assert.ok(gpt.selectors.inputSelector.includes('prompt-textarea'));
 console.log('✔ Part 6: ChatGPTAdapter passed\n');
 
-console.log('All tests passed successfully! (6/6 test suites passed)');
+console.log('All tests passed successfully! (7/7 test suites passed)');
