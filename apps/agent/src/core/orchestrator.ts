@@ -149,6 +149,7 @@ export class AgentOrchestrator extends TypedEventEmitter {
 
         await this.emit('task.response', {
           taskId: task.id,
+          providerId: provider.id,
           rawText: response.rawText,
           summary: parsed.summary || response.rawText,
         });

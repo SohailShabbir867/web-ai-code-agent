@@ -1,4 +1,4 @@
-import type { AgentTask, ActionPayload, ActionResult, VerificationResult, TaskStatus, ActionRiskLevel } from './models.js';
+﻿import type { AgentTask, ActionPayload, ActionResult, VerificationResult, TaskStatus, ActionRiskLevel } from './models.js';
 
 /**
  * Complete strongly-typed event map representing all domain events in the system,
@@ -12,7 +12,7 @@ export type AgentEventMap = {
   'task.completed': { taskId: string; durationMs?: number };
   'task.failed': { taskId: string; error: string; fatal?: boolean };
   'task.cancelled': { taskId: string; reason?: string };
-  'task.response': { taskId: string; rawText: string; summary?: string };
+  'task.response': { taskId: string; providerId?: string; rawText: string; summary?: string };
 
   // Context Engine Events
   'context.requested': { taskId: string; target: string; depth?: number };

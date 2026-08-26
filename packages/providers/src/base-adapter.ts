@@ -32,7 +32,7 @@ export abstract class BaseWebAIAdapter implements WebAIProvider {
   async initialize(): Promise<void> {}
 
   /**
-   * Returns the active non-closed page, self-healing across redirects and popups
+   * Returns the active non-closed page, auto-recovering across tab changes
    */
   protected getActivePage(): any {
     if (!this.page) return null;
@@ -61,7 +61,7 @@ export abstract class BaseWebAIAdapter implements WebAIProvider {
       let isAuthenticated = false;
       const combined = this.selectors.inputSelectors.join(', ');
       try {
-        const visible = await page.locator(combined).first().isVisible({ timeout: 1500 }).catch(() => false);
+        const visible = await page.locator(combined).first().isVisible({ timeout: 1200 }).catch(() => false);
         if (visible) isAuthenticated = true;
       } catch { }
 
@@ -69,7 +69,7 @@ export abstract class BaseWebAIAdapter implements WebAIProvider {
         healthy: true,
         authenticated: isAuthenticated,
         latencyMs: Date.now() - t0,
-        message: isAuthenticated ? `${this.name} active and authenticated` : `${this.name} page loaded (login check pending)`,
+        message: isAuthenticated ? `${this.name} active and authenticated` : `${this.name} page loaded (login required)`,
         lastChecked: Date.now(),
       };
     } catch (err: any) {
@@ -90,13 +90,12 @@ export abstract class BaseWebAIAdapter implements WebAIProvider {
   }
 
   /**
-   * Fast locator: combined CSS query with instant fallback
+   * Fast locator: combined CSS query with 5s timeout
    */
-  private async findInputLocator(timeoutMs = 8000): Promise<any | null> {
+  private async findInputLocator(timeoutMs = 5000): Promise<any | null> {
     const page = this.getActivePage();
     if (!page) return null;
 
-    // 1. Try configured input selectors combined
     const combined = this.selectors.inputSelectors.join(', ');
     try {
       const loc = page.locator(combined).first();
@@ -104,20 +103,19 @@ export abstract class BaseWebAIAdapter implements WebAIProvider {
       return loc;
     } catch { }
 
-    // 2. Broad fallback
     const fallbackCombined = [
-      '#prompt-textarea',
+      '#prompt-textarea:not(.wcDTda_fallbackTextarea)',
+      'div#prompt-textarea',
       'div.ProseMirror',
       'div[contenteditable="true"]',
       '[role="textbox"]',
-      'textarea',
       'p[data-placeholder]',
-      '.ql-editor',
+      'textarea:not(.wcDTda_fallbackTextarea)',
     ].join(', ');
 
     try {
       const loc = page.locator(fallbackCombined).first();
-      await loc.waitFor({ state: 'visible', timeout: 3000 });
+      await loc.waitFor({ state: 'visible', timeout: 2000 });
       return loc;
     } catch { }
 
@@ -137,38 +135,38 @@ export abstract class BaseWebAIAdapter implements WebAIProvider {
       fullPromptText = `${prompt.userPrompt}\n\n## Context Files:${snippets}`;
     }
 
-    // 1. Locate chat input element
-    const inputEl = await this.findInputLocator(8000);
+    // 1. Fast locate
+    const inputEl = await this.findInputLocator(5000);
     if (!inputEl) {
       throw new Error(`[${this.id}] Could not find chat input box. Please verify you are logged in at ${this.selectors.baseUrl}`);
     }
 
-    // 2. Focus and clear
+    // 2. Focus
     await inputEl.scrollIntoViewIfNeeded().catch(() => {});
     await inputEl.click({ force: true }).catch(() => {});
-    await delay(100);
+    await delay(50);
 
-    // 3. Fast text insertion via keyboard
+    // 3. Fast direct keyboard insert
     await page.keyboard.press('Control+A');
     await page.keyboard.press('Backspace');
-    await delay(50);
+    await delay(30);
     await page.keyboard.insertText(fullPromptText);
-    await delay(200);
+    await delay(100);
 
     // 4. Verify text was inserted, fallback if needed
-    const insertedVal = await inputEl.evaluate((el: any) => el.value || el.innerText || el.textContent || '').catch(() => '');
-    if (!insertedVal || insertedVal.trim().length === 0) {
+    const val = await inputEl.evaluate((el: any) => el.value || el.innerText || el.textContent || '').catch(() => '');
+    if (!val || val.trim().length === 0) {
       await inputEl.click({ force: true });
-      await inputEl.pressSequentially(fullPromptText, { delay: 2 });
-      await delay(200);
+      await inputEl.pressSequentially(fullPromptText, { delay: 1 });
+      await delay(100);
     }
 
-    // 5. Submit prompt
+    // 5. Submit
     let submitted = false;
     const submitCombined = this.selectors.submitButtonSelectors.join(', ');
     try {
       const btn = page.locator(submitCombined).first();
-      const isVisible = await btn.isVisible({ timeout: 800 }).catch(() => false);
+      const isVisible = await btn.isVisible({ timeout: 400 }).catch(() => false);
       if (isVisible) {
         const disabled = await btn.evaluate((b: any) => b.disabled || b.getAttribute('aria-disabled') === 'true').catch(() => false);
         if (!disabled) {
@@ -183,19 +181,16 @@ export abstract class BaseWebAIAdapter implements WebAIProvider {
       submitted = true;
     }
 
-    await delay(500);
+    await delay(300);
   }
 
-  /**
-   * Helper: Get current text content of the latest assistant message
-   */
   private async getLatestAssistantText(): Promise<string> {
     const page = this.getActivePage();
     if (!page) return '';
     const combined = this.selectors.lastMessageSelectors.concat(this.selectors.responseContainerSelectors).join(', ');
     try {
       const loc = page.locator(combined).last();
-      const visible = await loc.isVisible({ timeout: 400 }).catch(() => false);
+      const visible = await loc.isVisible({ timeout: 300 }).catch(() => false);
       if (visible) {
         const text = await loc.innerText().catch(() => '');
         return text.trim();
@@ -204,15 +199,12 @@ export abstract class BaseWebAIAdapter implements WebAIProvider {
     return '';
   }
 
-  /**
-   * Helper: Check if any stop button / generating indicator is visible
-   */
   private async isGeneratingActive(): Promise<boolean> {
     const page = this.getActivePage();
     if (!page) return false;
     const combined = this.selectors.generatingIndicatorSelectors.join(', ');
     try {
-      const visible = await page.locator(combined).first().isVisible({ timeout: 300 }).catch(() => false);
+      const visible = await page.locator(combined).first().isVisible({ timeout: 200 }).catch(() => false);
       return visible;
     } catch {
       return false;
@@ -220,34 +212,43 @@ export abstract class BaseWebAIAdapter implements WebAIProvider {
   }
 
   /**
-   * Dual-strategy completion detection (stop button + text length stability)
+   * Fast completion detection with 400ms polling
    */
   async waitForCompletion(timeoutMs = 120000): Promise<void> {
     const page = this.getActivePage();
     if (!page) return;
     const start = Date.now();
 
-    await delay(1500);
+    // Settle delay: give browser AI 800ms to start streaming
+    await delay(800);
 
     let lastText = '';
     let stableChecks = 0;
+    let hadStopButton = false;
 
     while (Date.now() - start < timeoutMs) {
       const isGenerating = await this.isGeneratingActive();
 
       if (isGenerating) {
+        hadStopButton = true;
         stableChecks = 0;
-        await delay(800);
+        await delay(400);
         continue;
       }
 
       const currentText = await this.getLatestAssistantText();
 
       if (currentText.length > 0) {
+        // If stop button was visible and just disappeared, we're done!
+        if (hadStopButton) {
+          await delay(300);
+          return;
+        }
+
         if (currentText === lastText) {
           stableChecks++;
           if (stableChecks >= 2) {
-            // Text stabilized for 2 consecutive checks (~1.6s) -> Complete!
+            // Text stable for 2 consecutive checks (~800ms) with no stop button -> Done!
             return;
           }
         } else {
@@ -255,12 +256,12 @@ export abstract class BaseWebAIAdapter implements WebAIProvider {
           stableChecks = 0;
         }
       } else {
-        if (Date.now() - start > 12000) {
+        if (Date.now() - start > 10000) {
           return;
         }
       }
 
-      await delay(800);
+      await delay(400);
     }
   }
 
@@ -269,11 +270,10 @@ export abstract class BaseWebAIAdapter implements WebAIProvider {
     if (!page) throw new Error(`[${this.id}] No active browser page found.`);
     const t0 = Date.now();
 
-    await delay(400);
+    await delay(200);
 
     let responseText = await this.getLatestAssistantText();
 
-    // Fallback: search all assistant message containers in DOM
     if (!responseText) {
       try {
         responseText = await page.evaluate(() => {
