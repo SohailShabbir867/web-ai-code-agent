@@ -1,4 +1,4 @@
-import type {
+﻿import type {
   WebAIProvider,
   ProviderCapabilities,
   ProviderHealth,
@@ -22,21 +22,12 @@ export class MockWebAIProvider implements WebAIProvider {
   private failureError = 'Simulated mock provider failure';
   private simulatedLatencyMs = 20;
 
+  // Default: conversational response with no file actions (safe default)
   private mockResponse: string = JSON.stringify({
-    summary: 'Mock automated resolution',
-    actions: [
-      {
-        id: 'mock_act_1',
-        type: 'file.write',
-        path: 'src/mock.ts',
-        content: '// Mock generated code\nexport const isMock = true;\n',
-        risk: 'medium',
-        description: 'Create mock TypeScript file',
-      },
-    ],
-    verification: {
-      commands: [],
-    },
+    thought: 'This is a mock response from the local test provider.',
+    summary: 'Mock response: I understand your request. In a real session, I would connect to ChatGPT, Claude, DeepSeek, or Gemini and return an actual AI response. To use a live provider, run "login chatgpt-web" (or another provider) in the REPL.',
+    actions: [],
+    verification: { commands: [] },
   });
 
   setMockResponse(response: string | object): void {
@@ -60,40 +51,22 @@ export class MockWebAIProvider implements WebAIProvider {
 
   async healthCheck(): Promise<ProviderHealth> {
     if (this.shouldFail) {
-      return {
-        healthy: false,
-        authenticated: false,
-        latencyMs: this.simulatedLatencyMs,
-        message: this.failureError,
-        lastChecked: Date.now(),
-      };
+      return { healthy: false, authenticated: false, latencyMs: this.simulatedLatencyMs, message: this.failureError, lastChecked: Date.now() };
     }
-    return {
-      healthy: true,
-      authenticated: true,
-      latencyMs: this.simulatedLatencyMs,
-      message: 'Mock provider ready',
-      lastChecked: Date.now(),
-    };
+    return { healthy: true, authenticated: true, latencyMs: this.simulatedLatencyMs, message: 'Mock provider ready (no browser required)', lastChecked: Date.now() };
   }
 
   async openSession(): Promise<void> {
-    if (this.shouldFail) {
-      throw new Error(this.failureError);
-    }
+    if (this.shouldFail) throw new Error(this.failureError);
   }
 
   async sendPrompt(prompt: ProviderPrompt): Promise<void> {
-    if (this.shouldFail) {
-      throw new Error(this.failureError);
-    }
+    if (this.shouldFail) throw new Error(this.failureError);
     this.lastPrompt = prompt;
   }
 
   async waitForCompletion(timeoutMs = 5000): Promise<void> {
-    if (this.shouldFail) {
-      throw new Error(this.failureError);
-    }
+    if (this.shouldFail) throw new Error(this.failureError);
     if (this.simulatedLatencyMs > timeoutMs) {
       throw new Error(`Timeout exceeded waiting for mock completion (${timeoutMs}ms)`);
     }
@@ -101,9 +74,7 @@ export class MockWebAIProvider implements WebAIProvider {
   }
 
   async extractResponse(): Promise<ProviderResponse> {
-    if (this.shouldFail) {
-      throw new Error(this.failureError);
-    }
+    if (this.shouldFail) throw new Error(this.failureError);
     return {
       providerId: this.id,
       rawText: this.mockResponse,
@@ -115,9 +86,7 @@ export class MockWebAIProvider implements WebAIProvider {
   }
 
   async *streamResponse(): AsyncIterable<string> {
-    if (this.shouldFail) {
-      throw new Error(this.failureError);
-    }
+    if (this.shouldFail) throw new Error(this.failureError);
     const words = this.mockResponse.split(' ');
     for (const word of words) {
       yield word + ' ';

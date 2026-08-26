@@ -1,4 +1,13 @@
-export type PermissionMode = 'READ_ONLY' | 'SUGGEST' | 'INTERACTIVE' | 'TRUSTED';
+﻿/**
+ * Permission modes define how strictly the agent requires approval for actions.
+ *
+ * READ_ONLY   - Only read operations allowed (file.read, git.status, git.diff, search.*)
+ * SUGGEST     - Propose actions but require explicit approval for anything medium-risk or above
+ * INTERACTIVE - Auto-approve low/medium risk; require approval for high risk; block critical
+ * AUTONOMOUS  - Auto-approve all allowed actions; still blocks critical unless explicitly unlocked
+ * TRUSTED     - Full trust; skip all approval gates (development/testing only)
+ */
+export type PermissionMode = 'READ_ONLY' | 'SUGGEST' | 'INTERACTIVE' | 'AUTONOMOUS' | 'TRUSTED';
 
 export interface SecurityPolicyConfig {
   permissionMode: PermissionMode;
@@ -26,10 +35,10 @@ export interface AppConfig {
 export const defaultAppConfig: AppConfig = {
   agent: {
     maxIterations: 5,
-    autoApply: false,
+    autoApply: true, // Auto-apply low/medium risk actions by default in CLI
   },
   security: {
-    permissionMode: 'SUGGEST',
+    permissionMode: 'INTERACTIVE', // Sensible default: approve high-risk only
     allowTerminal: true,
     requireApprovalForDelete: true,
     requireApprovalForDestructiveTerminal: true,
@@ -48,8 +57,6 @@ export const defaultAppConfig: AppConfig = {
 export function mergeAppConfig(base: AppConfig, override?: Partial<AppConfig>): AppConfig {
   if (!override) return base;
 
-  // Deep-merge providers: merge individual provider fields instead of
-  // replacing the entire object so partial overrides preserve existing keys.
   const mergedProviders = { ...base.providers };
   if (override.providers) {
     for (const [key, val] of Object.entries(override.providers)) {
@@ -60,14 +67,8 @@ export function mergeAppConfig(base: AppConfig, override?: Partial<AppConfig>): 
   }
 
   return {
-    agent: {
-      ...base.agent,
-      ...(override.agent || {}),
-    },
-    security: {
-      ...base.security,
-      ...(override.security || {}),
-    },
+    agent: { ...base.agent, ...(override.agent || {}) },
+    security: { ...base.security, ...(override.security || {}) },
     providers: mergedProviders,
   };
 }

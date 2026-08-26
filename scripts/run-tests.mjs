@@ -256,7 +256,7 @@ console.log('✔ Part 13: LocalStorageDatabase passed\n');
 // 12. Part 14 Test: Security & Config Management
 // ==========================================
 console.log('[Test 12 - Part 14] Config Management: Defaults & Deep Merging');
-assert.strictEqual(defaultAppConfig.security.permissionMode, 'SUGGEST');
+assert.strictEqual(defaultAppConfig.security.permissionMode, 'INTERACTIVE');
 const merged = mergeAppConfig(defaultAppConfig, {
   security: { permissionMode: 'TRUSTED' },
 });

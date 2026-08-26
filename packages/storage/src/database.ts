@@ -1,4 +1,4 @@
-import * as fs from 'node:fs/promises';
+﻿import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import type { AgentTask, AuditLogEntry, UserSession, ActionRiskLevel, TaskStatus, TaskType } from '@web-ai-code-agent/shared';
 
@@ -21,13 +21,12 @@ export interface AuditQueryFilter {
   limit?: number;
 }
 
+const MAX_TASKS = 500;
+const MAX_AUDIT_LOGS = 1000;
+
 export class LocalStorageDatabase {
   private dbPath: string;
-  private data: StorageData = {
-    sessions: [],
-    tasks: [],
-    auditLogs: [],
-  };
+  private data: StorageData = { sessions: [], tasks: [], auditLogs: [] };
   private saveQueue: Promise<void> = Promise.resolve();
   private saveCounter = 0;
 
@@ -45,25 +44,24 @@ export class LocalStorageDatabase {
         auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
       };
     } catch (err: any) {
-      // Only initialize a fresh database when the file doesn't exist yet.
-      // Any other error (corrupted JSON, permission denied, etc.) is re-thrown
-      // to prevent silently overwriting the user's data.
       if (err?.code === 'ENOENT') {
         await this.save();
       } else {
-        throw err;
+        // Corrupted DB — back up and start fresh rather than crashing
+        console.warn(`[Storage] DB load failed (${err.message}). Starting with fresh database.`);
+        try {
+          const backupPath = `${this.dbPath}.corrupt.${Date.now()}.bak`;
+          await fs.copyFile(this.dbPath, backupPath).catch(() => {});
+        } catch { }
+        await this.save();
       }
     }
   }
 
   private async save(): Promise<void> {
-    // Chain saves sequentially through a promise queue so concurrent callers
-    // never race on the same temp file or interleave writes.
     this.saveQueue = this.saveQueue.then(async () => {
       const dir = path.dirname(this.dbPath);
       await fs.mkdir(dir, { recursive: true });
-
-      // Use a monotonic counter + random suffix to guarantee unique temp filenames
       const uniqueId = `${Date.now()}_${++this.saveCounter}_${Math.random().toString(36).substring(2, 6)}`;
       const tempFile = `${this.dbPath}.${uniqueId}.tmp`;
       try {
@@ -74,11 +72,19 @@ export class LocalStorageDatabase {
         throw err;
       }
     });
-
     return this.saveQueue;
   }
 
-  // Session Operations
+  /** Prune oldest entries when caps are exceeded to prevent unbounded growth */
+  private enforceCapLimits(): void {
+    if (this.data.tasks.length > MAX_TASKS) {
+      this.data.tasks = this.data.tasks.slice(-MAX_TASKS);
+    }
+    if (this.data.auditLogs.length > MAX_AUDIT_LOGS) {
+      this.data.auditLogs = this.data.auditLogs.slice(-MAX_AUDIT_LOGS);
+    }
+  }
+
   async createSession(session: UserSession): Promise<void> {
     this.data.sessions.push(session);
     await this.save();
@@ -92,7 +98,6 @@ export class LocalStorageDatabase {
     return [...this.data.sessions];
   }
 
-  // Task Operations
   async saveTask(task: AgentTask): Promise<void> {
     const idx = this.data.tasks.findIndex((t) => t.id === task.id);
     if (idx >= 0) {
@@ -100,6 +105,7 @@ export class LocalStorageDatabase {
     } else {
       this.data.tasks.push({ ...task, updatedAt: Date.now() });
     }
+    this.enforceCapLimits();
     await this.save();
   }
 
@@ -108,41 +114,38 @@ export class LocalStorageDatabase {
   }
 
   async listTasks(filter: TaskQueryFilter = {}): Promise<AgentTask[]> {
-    let result = [...this.data.tasks];
-    if (filter.status) {
-      result = result.filter((t) => t.status === filter.status);
-    }
-    if (filter.taskType) {
-      result = result.filter((t) => t.taskType === filter.taskType);
-    }
-    if (filter.sessionId) {
-      result = result.filter((t) => t.sessionId === filter.sessionId);
-    }
-    if (filter.limit && filter.limit > 0) {
-      result = result.slice(-filter.limit);
-    }
+    let result = [...this.data.tasks].reverse(); // newest first
+    if (filter.status) result = result.filter((t) => t.status === filter.status);
+    if (filter.taskType) result = result.filter((t) => t.taskType === filter.taskType);
+    if (filter.sessionId) result = result.filter((t) => t.sessionId === filter.sessionId);
+    if (filter.limit && filter.limit > 0) result = result.slice(0, filter.limit);
     return result;
   }
 
-  // Audit Operations
   async logAudit(entry: AuditLogEntry): Promise<void> {
     this.data.auditLogs.push(entry);
+    this.enforceCapLimits();
     await this.save();
   }
 
   async getAuditLogs(filter: AuditQueryFilter = {}): Promise<AuditLogEntry[]> {
-    let result = [...this.data.auditLogs];
-    if (filter.taskId) {
-      result = result.filter((log) => log.taskId === filter.taskId);
-    }
+    let result = [...this.data.auditLogs].reverse();
+    if (filter.taskId) result = result.filter((log) => log.taskId === filter.taskId);
     if (filter.minRisk) {
       const riskRank: Record<ActionRiskLevel, number> = { low: 1, medium: 2, high: 3, critical: 4 };
       const minRank = riskRank[filter.minRisk] || 1;
       result = result.filter((log) => (log.risk ? (riskRank[log.risk] || 0) >= minRank : false));
     }
-    if (filter.limit && filter.limit > 0) {
-      result = result.slice(-filter.limit);
-    }
+    if (filter.limit && filter.limit > 0) result = result.slice(0, filter.limit);
     return result;
+  }
+
+  /** Stats summary for health displays */
+  getStats(): { taskCount: number; auditCount: number; sessionCount: number } {
+    return {
+      taskCount: this.data.tasks.length,
+      auditCount: this.data.auditLogs.length,
+      sessionCount: this.data.sessions.length,
+    };
   }
 }
