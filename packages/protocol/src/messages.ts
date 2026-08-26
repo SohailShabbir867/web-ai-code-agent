@@ -210,7 +210,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 export function isProtocolMessage(value: unknown): value is ProtocolMessage<unknown> {
   if (!isPlainObject(value)) return false;
   const { version, type, requestId, timestamp, payload } = value;
-  if (typeof version !== 'number') return false;
+  if (typeof version !== 'number' || Number.isNaN(version)) return false;
   if (typeof type !== 'string' || !VALID_MESSAGE_TYPES.has(type as MessageType)) return false;
   if (typeof requestId !== 'string' || requestId.length === 0) return false;
   if (typeof timestamp !== 'string' || Number.isNaN(Date.parse(timestamp))) return false;
@@ -256,7 +256,7 @@ const REQUIRED_PAYLOAD_KEYS: Record<MessageType, string[]> = {
 
 function hasRequiredKeys(payload: unknown, keys: string[]): payload is Record<string, unknown> {
   if (!isPlainObject(payload)) return false;
-  return keys.every((key) => key in payload);
+  return keys.every((key) => key in payload && payload[key] !== null && payload[key] !== undefined);
 }
 
 export function parseProtocolMessage(value: unknown): ProtocolParseResult {

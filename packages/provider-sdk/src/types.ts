@@ -11,13 +11,21 @@ export interface ProviderHealth {
   authenticated: boolean;
   latencyMs?: number;
   message?: string;
+  lastChecked?: number;
+}
+
+export interface ContextFileAttachment {
+  filePath: string;
+  content: string;
+  sizeBytes?: number;
 }
 
 export interface ProviderPrompt {
   taskId: string;
   systemPrompt?: string;
   userPrompt: string;
-  contextSnippets?: Array<{ file: string; content: string }>;
+  contextSnippets?: ContextFileAttachment[];
+  timeoutMs?: number;
 }
 
 export interface ProviderResponse {
@@ -26,6 +34,7 @@ export interface ProviderResponse {
   durationMs: number;
   finished: boolean;
   tokenEstimate?: number;
+  modelUsed?: string;
 }
 
 export interface WebAIProvider {
@@ -39,5 +48,6 @@ export interface WebAIProvider {
   sendPrompt(prompt: ProviderPrompt): Promise<void>;
   waitForCompletion(timeoutMs?: number): Promise<void>;
   extractResponse(): Promise<ProviderResponse>;
+  streamResponse?(): AsyncIterable<string>;
   closeSession(): Promise<void>;
 }
