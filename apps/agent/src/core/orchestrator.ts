@@ -169,7 +169,9 @@ export class AgentOrchestrator extends TypedEventEmitter {
           });
           continue;
         } else {
-          task.status = 'FAILED';
+          if (task.status !== 'FAILED') {
+            await this.setTaskStatus(task, 'FAILED');
+          }
           task.error = err.message;
           await this.storage.saveTask(task);
           await this.emit('task.failed', { taskId: task.id, error: err.message, fatal: true });

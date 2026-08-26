@@ -87,7 +87,7 @@ providersMap.set('gemini-web', new GeminiAdapter());
 providersMap.set('claude-web', new ClaudeAdapter());
 
 // 3. Initialize Agent Brain Orchestrator
-console.log('[4] Starting Agent Brain Orchestrator with 15-State Lifecycle Engine...');
+console.log('[4] Starting Agent Brain Orchestrator with 16-State Lifecycle Engine...');
 const orchestrator = new AgentOrchestrator(demoDir, providersMap);
 
 // Attach real-time UI telemetry listeners
