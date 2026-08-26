@@ -184,23 +184,35 @@ ${c.bold}Available Commands:${c.reset}
         continue;
       }
 
-      if (trimmed === ':health' || trimmed === 'health') {
+      if (trimmed === ':health' || trimmed === 'health' || trimmed === 'status') {
         await runHealthCheck(providers);
         continue;
       }
 
-      if (trimmed === ':history' || trimmed === 'history') {
+      if (trimmed === ':history' || trimmed === 'history' || trimmed === 'audit' || trimmed === 'tasks') {
         await showHistory(process.cwd());
         continue;
       }
 
-      if (trimmed.startsWith(':provider ') || trimmed.startsWith('provider ')) {
-        const target = trimmed.replace(/^:?provider\s+/, '').trim();
+      if (trimmed === ':provider' || trimmed === 'provider' || trimmed === ':providers' || trimmed === 'providers') {
+        console.log(`\n${c.bold}Current Active Provider:${c.reset} ${c.green}${c.bold}${currentProvider}${c.reset}`);
+        console.log(`\n${c.bold}Available Providers:${c.reset}`);
+        for (const [id, provider] of providers.entries()) {
+          const marker = id === currentProvider ? ` ${c.green}◀ ACTIVE${c.reset}` : '';
+          console.log(`  • ${c.cyan}${id.padEnd(16)}${c.reset} - ${provider.name}${marker}`);
+        }
+        console.log(`\n${c.gray}To switch: type 'provider <id>' (e.g. 'provider chatgpt-web')${c.reset}\n`);
+        continue;
+      }
+
+      if (trimmed.startsWith(':provider ') || trimmed.startsWith('provider ') || trimmed.startsWith('use ')) {
+        const target = trimmed.replace(/^:?(provider|use)\s+/, '').trim();
         if (providers.has(target)) {
           currentProvider = target;
-          console.log(`Active provider set to: ${c.bold}${c.green}${currentProvider}${c.reset}\n`);
+          console.log(`\nActive provider set to: ${c.bold}${c.green}${currentProvider}${c.reset} (${providers.get(target).name})\n`);
         } else {
-          console.log(`${c.red}Unknown provider "${target}". Available: ${Array.from(providers.keys()).join(', ')}${c.reset}\n`);
+          console.log(`\n${c.red}Unknown provider "${target}".${c.reset}`);
+          console.log(`Available: ${Array.from(providers.keys()).join(', ')}\n`);
         }
         continue;
       }
