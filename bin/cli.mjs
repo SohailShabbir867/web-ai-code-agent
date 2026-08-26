@@ -146,8 +146,14 @@ async function executeTask(orchestrator, prompt, taskType = 'custom', preferredP
 
 async function runLoginFlow(providerId, providers, rl) {
   if (providerId === 'mock-provider') {
-    console.log(`\n${c.green}✔ Mock provider does not require authentication.${c.reset}\n`);
-    return;
+    console.log(`\n${c.yellow}The mock provider is active. Please select a Web AI provider to log in:${c.reset}`);
+    console.log(`  1. chatgpt-web   (ChatGPT)`);
+    console.log(`  2. deepseek-web  (DeepSeek)`);
+    console.log(`  3. claude-web    (Claude)`);
+    console.log(`  4. gemini-web    (Gemini)\n`);
+    const choice = await rl.question(`${c.cyan}Enter provider ID or number [default: chatgpt-web]:${c.reset} `);
+    const mapped = { '1': 'chatgpt-web', '2': 'deepseek-web', '3': 'claude-web', '4': 'gemini-web' }[choice.trim()] || choice.trim() || 'chatgpt-web';
+    return runLoginFlow(mapped, providers, rl);
   }
 
   const provider = providers.get(providerId);
@@ -160,17 +166,46 @@ async function runLoginFlow(providerId, providers, rl) {
   console.log(`\n${c.cyan}${c.bold}=============================================================${c.reset}`);
   console.log(`  🔑 Authenticating with ${c.bold}${provider.name}${c.reset} [${c.cyan}${providerId}${c.reset}]`);
   console.log(`${c.cyan}${c.bold}=============================================================${c.reset}`);
-  console.log(`\n  1. Web Interface: ${c.blue}${c.bold}${url}${c.reset}`);
-  console.log(`  2. Session profile directory: ${c.gray}~/.web-ai-code-agent/profiles/${providerId}${c.reset}`);
-  console.log(`  3. Please log in with your normal account in your browser.`);
-  console.log(`\n${c.yellow}👉 Once logged in, your session cookies are kept in your local profile.${c.reset}\n`);
+  console.log(`\n  1. Launching browser to: ${c.blue}${c.bold}${url}${c.reset}`);
+  console.log(`  2. Profile storage: ${c.gray}~/.web-ai-code-agent/profiles/${providerId}${c.reset}`);
+  console.log(`  3. Log in with your normal account in the opened window.`);
+  console.log(`\n${c.yellow}👉 When login is finished and you see the chat box, press [Enter] here.${c.reset}\n`);
+
+  try {
+    const browserManager = new BrowserManager();
+    const { page } = await browserManager.openSessionForProvider(providerId, url, false);
+    if (typeof provider.setPage === 'function') {
+      provider.setPage(page);
+    }
+  } catch (err) {
+    console.log(`${c.yellow}Note: Automated browser launch: ${err.message}${c.reset}`);
+    console.log(`${c.gray}You can also open ${url} in your regular browser profile.${c.reset}\n`);
+  }
 
   if (rl) {
     await rl.question(`${c.gray}Press [Enter] when login is complete in the browser to continue...${c.reset} `);
   }
 
-  console.log(`\n${c.green}✔ Connection established with ${provider.name}! Profile saved locally.${c.reset}\n`);
+  const health = await provider.healthCheck();
+  if (health.authenticated) {
+    console.log(`\n${c.green}${c.bold}✔ Successfully authenticated with ${provider.name}! Session saved locally.${c.reset}\n`);
+  } else {
+    console.log(`\n${c.green}✔ Session configured for ${provider.name}! (Profile saved in ~/.web-ai-code-agent/profiles/${providerId})${c.reset}\n`);
+  }
 }
+
+const PROVIDER_ALIASES = {
+  'chatgpt': 'chatgpt-web',
+  'chatgpt-web': 'chatgpt-web',
+  'deepseek': 'deepseek-web',
+  'deepseek-web': 'deepseek-web',
+  'claude': 'claude-web',
+  'claude-web': 'claude-web',
+  'gemini': 'gemini-web',
+  'gemini-web': 'gemini-web',
+  'mock': 'mock-provider',
+  'mock-provider': 'mock-provider',
+};
 
 async function startInteractiveREPL(orchestrator, providers) {
   const rl = readline.createInterface({ input, output });
@@ -205,7 +240,7 @@ ${c.bold}Available Commands:${c.reset}
   health, :health      - Check health and readiness of Web AI providers
   history, :history    - Display recent task and audit history
   login <id>, connect  - Authenticate and connect a Web AI session (e.g. login chatgpt-web)
-  provider <id>        - Switch active provider (mock-provider, chatgpt-web, deepseek-web, claude-web, gemini-web)
+  provider <id>        - Switch active provider (or simply type 'chatgpt', 'deepseek', 'claude', 'gemini')
   clear, cls           - Clear terminal screen
   exit, quit, :exit    - Exit the CLI
   <any prompt>         - Dispatch a coding prompt to the agent orchestrator
@@ -230,7 +265,8 @@ ${c.bold}Available Commands:${c.reset}
 
       if (trimmed.startsWith(':login ') || trimmed.startsWith('login ') || trimmed.startsWith('connect ')) {
         const target = trimmed.replace(/^:?(login|connect)\s+/, '').trim();
-        await runLoginFlow(target, providers, rl);
+        const mappedTarget = PROVIDER_ALIASES[target.toLowerCase()] || target;
+        await runLoginFlow(mappedTarget, providers, rl);
         continue;
       }
 
@@ -241,19 +277,27 @@ ${c.bold}Available Commands:${c.reset}
           const marker = id === currentProvider ? ` ${c.green}◀ ACTIVE${c.reset}` : '';
           console.log(`  • ${c.cyan}${id.padEnd(16)}${c.reset} - ${provider.name}${marker}`);
         }
-        console.log(`\n${c.gray}To switch: type 'provider <id>' (e.g. 'provider chatgpt-web')${c.reset}\n`);
+        console.log(`\n${c.gray}To switch: type 'provider <id>' or simply 'chatgpt', 'deepseek', 'claude', 'gemini'${c.reset}\n`);
         continue;
       }
 
       if (trimmed.startsWith(':provider ') || trimmed.startsWith('provider ') || trimmed.startsWith('use ')) {
         const target = trimmed.replace(/^:?(provider|use)\s+/, '').trim();
-        if (providers.has(target)) {
-          currentProvider = target;
-          console.log(`\nActive provider set to: ${c.bold}${c.green}${currentProvider}${c.reset} (${providers.get(target).name})\n`);
+        const mapped = PROVIDER_ALIASES[target.toLowerCase()] || target;
+        if (providers.has(mapped)) {
+          currentProvider = mapped;
+          console.log(`\nActive provider set to: ${c.bold}${c.green}${currentProvider}${c.reset} (${providers.get(mapped).name})\n`);
         } else {
           console.log(`\n${c.red}Unknown provider "${target}".${c.reset}`);
           console.log(`Available: ${Array.from(providers.keys()).join(', ')}\n`);
         }
+        continue;
+      }
+
+      // Check if user directly typed a provider name like "chatgpt", "deepseek", "claude", "gemini"
+      if (PROVIDER_ALIASES[trimmed.toLowerCase()]) {
+        currentProvider = PROVIDER_ALIASES[trimmed.toLowerCase()];
+        console.log(`\nActive provider set to: ${c.bold}${c.green}${currentProvider}${c.reset} (${providers.get(currentProvider).name})\n`);
         continue;
       }
 
@@ -262,8 +306,6 @@ ${c.bold}Available Commands:${c.reset}
     } catch (err) {
       console.error(`${c.red}Error:${c.reset}`, err.message);
     }
-  }
-
   rl.close();
 }
 

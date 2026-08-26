@@ -1,35 +1,14 @@
 import type {
-  WebAIProvider,
   ProviderCapabilities,
-  ProviderHealth,
-  ProviderPrompt,
-  ProviderResponse,
 } from '@web-ai-code-agent/provider-sdk';
-
-export interface ProviderSelectorConfig {
-  baseUrl: string;
-  loginUrl: string;
-  inputSelectors: string[];
-  submitButtonSelectors: string[];
-  generatingIndicatorSelectors: string[];
-  responseContainerSelectors: string[];
-  lastMessageSelectors: string[];
-}
+import { BaseWebAIAdapter, type ProviderSelectorConfig } from './base-adapter.js';
 
 /**
  * ChatGPT Web Adapter — Playwright-based browser automation for chatgpt.com.
  *
- * This adapter uses CSS selectors to interact with ChatGPT's web UI through a
- * Playwright-managed browser session. The `selectors` configuration defines
- * fallback chains for input fields, submit buttons, streaming indicators, and
- * response containers to handle ChatGPT's frequently updated DOM structure.
- *
- * **Status**: Selector configuration complete. Playwright browser integration
- * requires wiring `BrowserManager` from `apps/browser-worker`.
- *
- * @see docs/providers/adapter-guide.md for implementation instructions
+ * Automates ChatGPT web UI via Playwright browser session.
  */
-export class ChatGPTAdapter implements WebAIProvider {
+export class ChatGPTAdapter extends BaseWebAIAdapter {
   readonly id = 'chatgpt-web';
   readonly name = 'ChatGPT Web Adapter';
   readonly capabilities: ProviderCapabilities = {
@@ -71,39 +50,4 @@ export class ChatGPTAdapter implements WebAIProvider {
       'div[data-testid*="conversation-turn-"]:last-of-type [data-message-author-role="assistant"]',
     ],
   };
-
-  /** @todo Wire BrowserManager Playwright page instance for real initialization */
-  async initialize(): Promise<void> {}
-
-  async healthCheck(): Promise<ProviderHealth> {
-    return {
-      healthy: true,
-      authenticated: false,
-      latencyMs: 0,
-      message: 'ChatGPT adapter loaded (Playwright session not connected — use BrowserManager to connect)',
-      lastChecked: Date.now(),
-    };
-  }
-
-  /** @todo Navigate to baseUrl and detect login state via Playwright */
-  async openSession(): Promise<void> {
-    throw new Error('NOT_IMPLEMENTED: ChatGPTAdapter.openSession() requires a Playwright browser page from BrowserManager. See docs/providers/adapter-guide.md');
-  }
-
-  /** @todo Type prompt into input selector and click submit via Playwright */
-  async sendPrompt(_prompt: ProviderPrompt): Promise<void> {
-    throw new Error('NOT_IMPLEMENTED: ChatGPTAdapter.sendPrompt() requires a Playwright browser page from BrowserManager. See docs/providers/adapter-guide.md');
-  }
-
-  /** @todo Poll generatingIndicatorSelectors until generation completes */
-  async waitForCompletion(_timeoutMs = 60000): Promise<void> {
-    throw new Error('NOT_IMPLEMENTED: ChatGPTAdapter.waitForCompletion() requires a Playwright browser page from BrowserManager. See docs/providers/adapter-guide.md');
-  }
-
-  /** @todo Extract text from responseContainerSelectors via Playwright */
-  async extractResponse(): Promise<ProviderResponse> {
-    throw new Error('NOT_IMPLEMENTED: ChatGPTAdapter.extractResponse() requires a Playwright browser page from BrowserManager. See docs/providers/adapter-guide.md');
-  }
-
-  async closeSession(): Promise<void> {}
 }
