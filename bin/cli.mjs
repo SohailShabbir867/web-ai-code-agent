@@ -306,6 +306,8 @@ ${c.bold}Available Commands:${c.reset}
     } catch (err) {
       console.error(`${c.red}Error:${c.reset}`, err.message);
     }
+  }
+
   rl.close();
 }
 
